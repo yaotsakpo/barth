@@ -45,7 +45,7 @@ def _fits(question: str, sentence: str, asked: set[str]) -> int:
     first = (_WORD.findall(question.lower()) or [""])[0]
     low = sentence.lower()
     if first in ("what", "who", "tell"):
-        m = re.match(r"([a-z]+)[a-z ]{0,30}? (is|are|was|were) (a|an)\b", low)
+        m = re.match(r"(?:(?:a|an|the) )?([a-z]+)[a-z ]{0,30}? (is|are|was|were) (a|an)\b", low)
         return int(bool(m) and _base(m.group(1)) in asked)
     if first == "when":
         return int(bool(re.search(r"years? ago|million years|century|\bmya\b|\bin \d{4}\b", low)))

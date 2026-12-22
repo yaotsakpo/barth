@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from . import settings as S
@@ -23,6 +24,7 @@ Talk to Barth by typing. Commands:
   /needs           what it keeps failing at, what it is learning, what it has mastered
   /learn           let it learn on its own now, about what you keep talking about
   /wishes          what it wanted to learn but was not allowed to, and why
+  /requests        what it asked its parent to let it learn (a child who keeps asking makes it ask)
 How it learns (Barth tunes some of this itself while it sleeps):
   /settings        each learning setting, its value, and who set it
   /set <k> <v>     you change a setting ("auto" hands it back to Barth)
@@ -118,18 +120,25 @@ def _do_learn(b: Barth) -> None:
     if not events:
         print(f"  {b.name} has nothing new it wants to learn (it learns about what you keep talking about).")
     for e in events:
-        if e["step"] == "wants":
-            print(f"  {b.name} wants to learn about {e['topic']} ({e['why']}).")
-        elif e["step"] == "gate":
-            verdict = (f"allowed ({', '.join(e['by'])})" if e["allowed"]
-                       else f"held: your policy does not name {' or '.join(e['missing'])}")
-            print(f"    inbin-gate, learn from {e['source']}: {verdict}")
-        elif e["step"] == "learned":
-            print(f"  It read {e['chars']:,} characters about {e['topic']} from {e['source']}.")
-        elif e["step"] == "error":
-            print(f"  It could not reach {e['source']}: {e['error']}")
-        elif e["step"] == "empty":
-            print(f"  {e['source']} had nothing about {e['topic']}.")
+        _print_learn_event(b, e)
+    for r in b.requests("open"):
+        print(f"  It is waiting for its parent about {r['word']} (request {r['id']}: barth requests {b.name}).")
+
+
+def _print_learn_event(b: Barth, e: dict) -> None:
+    if e["step"] == "wants":
+        print(f"  {b.name} wants to learn about {e['topic']} ({e['why']}).")
+    elif e["step"] == "gate":
+        by = list(dict.fromkeys("owner approval" if c.startswith("owner approval") else c for c in e["by"]))
+        verdict = (f"allowed ({', '.join(by)})" if e["allowed"]
+                   else f"held: your policy does not name {' or '.join(e['missing'])}")
+        print(f"    inbin-gate, learn from {e['source']}: {verdict}")
+    elif e["step"] == "learned":
+        print(f"  It read {e['chars']:,} characters about {e['topic']} from {e['source']}.")
+    elif e["step"] == "error":
+        print(f"  It could not reach {e['source']}: {e['error']}")
+    elif e["step"] == "empty":
+        print(f"  {e['source']} had nothing about {e['topic']}.")
 
 
 def _do_wishes(b: Barth) -> None:
@@ -139,6 +148,51 @@ def _do_wishes(b: Barth) -> None:
     for w in wishes:
         missing = w.get("missing") or [f"the source {w['source']}"]
         print(f"  learn about {w['topic']} from {w['source']}: {w['why']}. Not named: {' or '.join(missing)}.")
+
+
+def _ago(t: float) -> str:
+    m = int((time.time() - t) // 60)
+    return "just now" if m < 1 else f"{m} min ago" if m < 60 else f"{m // 60} h ago" if m < 1440 else f"{m // 1440} days ago"
+
+
+def _do_requests(b: Barth) -> None:
+    rs = b.requests()
+    if not rs:
+        print(f"  {b.name} has not asked for anything.")
+        return
+    for r in rs:
+        print(f"  {r['id']}  learn about {r['word']}: {r['status']} (asked {r['asks']} times, {_ago(r['opened'])})")
+        if r["status"] == "open":
+            print(f"        the child said: " + " / ".join(f'"{x}"' for x in r["examples"]))
+    if b.requests("open"):
+        t = b.requests("open")[0]["word"]
+        print(f"""  To answer (as the parent):
+    barth requests {b.name} --allow {t}     allow once, signed by inbin-gate
+    barth requests {b.name} --decline {t}   say no; {b.name} stops asking and tells the child
+    barth policy {b.name} "learn from <sources> about <topics> and {t}"   allow for good""")
+
+
+def _requests(a) -> None:
+    from .interests import _base
+    b = Barth.load(a.name)
+    if a.decline:
+        r = b.decline(_base(a.decline.lower()))
+        print(f"  declined: {b.name} will not learn about {a.decline}, and will tell the child." if r
+              else f"  {b.name} has no open request about {a.decline}.")
+        b.save()
+    elif a.allow:
+        _allow(argparse.Namespace(name=a.name, source=None, topic=a.allow))
+        topic = _base(a.allow.lower())
+        if not b.authority.may_learn(None, topic)["allowed"]:
+            print("  (inbin-gate did not take it; nothing changed.)")
+            return
+        print(f"  {b.name} may learn about {a.allow} once, from a source your policy names. It learns now:")
+        for e in b.self_learn():
+            if e["topic"] == topic:
+                _print_learn_event(b, e)
+        b.save()
+    else:
+        _do_requests(b)
 
 
 def _do_needs(b: Barth) -> None:
@@ -177,6 +231,7 @@ def _allow(a) -> None:
         raise ValueError("say what to allow: a source (en.wikipedia.org) and/or --topic volcanoes")
     env = dict(os.environ, INBIN_GATE_HOME=str(home() / a.name / "gate"))
     core = json.dumps((d / "gate" / "core.mjs").as_uri())
+    sys.stdout.flush()  # inbin-gate's node process writes to the same terminal
     for action, value, what in (("learn_from", a.source, "learn from"),
                                 ("learn_about", a.topic and _base(a.topic.lower()), "learn about")):
         if not value:
@@ -241,6 +296,8 @@ def _print_decisions(b: Barth, n: int = 15) -> None:
 
 def talk(b: Barth) -> None:
     print(f"{b.name} is awake. ({b.life['messages']} messages heard so far; /help for commands)")
+    if b.requests("open"):
+        print(f"  {len(b.requests('open'))} request(s) waiting for the parent: barth requests {b.name}")
     try:
         while True:
             try:
@@ -296,6 +353,8 @@ def talk(b: Barth) -> None:
                         _do_learn(b)
                     elif cmd == "/wishes":
                         _do_wishes(b)
+                    elif cmd == "/requests":
+                        _do_requests(b)
                     elif cmd == "/needs":
                         _do_needs(b)
                     elif cmd == "/rollback":
@@ -373,6 +432,10 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("name")
     s.add_argument("source", nargs="?", help="a site, e.g. en.wikipedia.org")
     s.add_argument("--topic", help="a topic, e.g. volcanoes")
+    s = sub.add_parser("requests", help="what a Barth asked its parent to let it learn; answer them (owner only)")
+    s.add_argument("name")
+    s.add_argument("--allow", metavar="TOPIC", help="allow this topic once, signed by inbin-gate")
+    s.add_argument("--decline", metavar="TOPIC", help="say no; Barth stops asking")
     a = p.parse_args(argv)
 
     try:
@@ -389,6 +452,9 @@ def main(argv: list[str] | None = None) -> None:
             return
         if a.cmd == "allow":
             _allow(a)
+            return
+        if a.cmd == "requests":
+            _requests(a)
             return
         if a.cmd == "list":
             names = sorted(d.name for d in home().glob("*") if (d / "life.json").exists())

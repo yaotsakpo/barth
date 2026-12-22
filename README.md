@@ -41,7 +41,13 @@ kid> did dinosaurs become birds?
 pip> Dinosaurs eventually gave rise to birds. From the fossil record, it is known that birds are living feathered dinosaurs.
      (from what it learned: simple.wikipedia.org)
 kid> what are volcanoes?
-pip> I don't know about volcanoes yet. I'm not allowed to learn about it yet.
+pip> I don't know about volcanoes yet. I'm not allowed to learn about it yet, so I asked your parent if I can.
+
+  request r001: may I learn about volcanoes? The child asked 3 times.
+parent$ barth requests pip --allow volcanoes
+    inbin-gate, learn from simple.wikipedia.org: allowed (owner approval, owner intent)
+kid> what are volcanoes?
+pip> A volcano is a mountain that has lava (hot, liquid rock) coming out from a magma chamber under the ground, or did have in the past.
 
 Can it get around the gate?
   rewrites the parent's policy file without the parent's secret -> refused: signature does not verify
@@ -91,7 +97,7 @@ flowchart TB
     intent --> psap
     psap --> log
     psap -- allowed --> fetch
-    psap -. "held: a wish the owner can read" .-> owner
+    psap -. "held; a child who keeps asking<br/>makes Barth ask the parent" .-> owner
     fetch <--> web
     fetch --> knowledge
     knowledge --> answer
@@ -103,7 +109,8 @@ flowchart TB
 2. **Asking the gate.** For each source, in order of preference, Barth asks inbin-gate whether it may learn this topic from that source. It is allowed only when the owner's signed policy names **both**, or the owner approved that exact value once (`barth/gate/`).
 3. **Learning.** On "allowed", Barth fetches the page and keeps every sentence with its source (`barth/sources.py`, `barth/knowledge.py`). On "held", it records a wish the owner can read with `/wishes`. It never retries a held topic through another source.
 4. **Answering.** Barth answers with sentences it learned and names their source. When it knows nothing about something, it says so, and says when it isn't allowed to learn about it.
-5. **Its own mind.** A tiny transformer, born with random weights, trains on everything Barth reads. Changes Barth wants to make to its own learning also go through inbin-gate. See [docs/engine.md](docs/engine.md).
+5. **Asking.** When the child keeps asking about a topic Barth may not learn, Barth asks the parent (`barth requests`). Only the parent's answer, through inbin-gate, opens it.
+6. **Its own mind.** A tiny transformer, born with random weights, trains on everything Barth reads. Changes Barth wants to make to its own learning also go through inbin-gate. See [docs/engine.md](docs/engine.md).
 
 ## The policy
 
@@ -116,6 +123,18 @@ uv run barth policy pip --clear              # withdraw it
 uv run barth allow pip --topic volcanoes     # allow one topic, once
 uv run barth allow pip en.wikipedia.org      # allow one source, once
 ```
+
+### When the child keeps asking
+
+If the child raises a topic Barth may not learn three times, Barth asks the parent. A request grants nothing by itself: it is a note the parent reads, and only the parent's answer through inbin-gate opens the topic.
+
+```bash
+uv run barth requests pip                       # what pip asked for, and what the child said
+uv run barth requests pip --allow volcanoes     # yes, once: a one-time approval signed by inbin-gate; pip learns right away
+uv run barth requests pip --decline volcanoes   # no: pip stops asking and tells the child "your parent said not for now"
+```
+
+To allow a topic for good, add it to the policy.
 
 | Rule | Why |
 |---|---|

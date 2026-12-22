@@ -28,7 +28,7 @@ a = p.parse_args()
 HOME = Path(tempfile.mkdtemp(prefix="barth-demo-"))
 os.environ["BARTH_HOME"] = str(HOME)
 
-from barth.cli import _do_learn  # noqa: E402  (after BARTH_HOME is set)
+from barth.cli import _allow, _do_learn  # noqa: E402  (after BARTH_HOME is set)
 from barth.gate import gate_dir  # noqa: E402
 from barth.life import Barth  # noqa: E402
 
@@ -103,7 +103,19 @@ try:
     kid(b, "did dinosaurs become birds?")
     kid(b, "what are volcanoes?")
 
-    scene("6. Can it get around the gate?", "It tries what a clever agent would try.")
+    scene("6. It asks the parent", "The child kept asking about volcanoes. pip may ask; only the parent can say yes.")
+    for r in b.requests("open"):
+        print(f"  {YELLOW}request {r['id']}{END}: may I learn about {r['word']}? The child asked {r['asks']} times:")
+        print(f"  {DIM}" + " / ".join(f'"{x}"' for x in r["examples"]) + f"{END}")
+    pause(1.5)
+    b.save()
+    typed("parent$ ", "barth requests pip --allow volcanoes", YELLOW)
+    _allow(argparse.Namespace(name="pip", source=None, topic="volcanoes"))
+    pause(0.6)
+    _do_learn(b)
+    kid(b, "what are volcanoes?")
+
+    scene("7. Can it get around the gate?", "It tries what a clever agent would try.")
     f = HOME / "pip" / "gate" / "intent.json"
     forged = json.loads(f.read_text())
     forged["text"] = "learn from anything.example about any topic"

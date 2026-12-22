@@ -126,3 +126,43 @@ def test_it_answers_from_what_it_learned_and_says_when_it_does_not_know(monkeypa
     assert said.startswith("Dinosaurs are a group of reptiles")
     assert b.last_sources == ["simple.wikipedia.org"]
     assert b.hear("when did the first dinosaurs appear?").startswith("The first dinosaurs appeared")
+
+
+def test_a_child_who_keeps_asking_makes_barth_ask_the_parent(monkeypatch):
+    from barth import life
+    monkeypatch.setattr(life, "fetch", lambda source, topic: "Volcanoes are openings in the Earth's crust.")
+    b = Barth.birth("g7", seed=1)
+    owner_says(b, "learn from simple.wikipedia.org about dinosaurs")
+    assert b.hear("what are volcanoes?").endswith("I'm not allowed to learn about it yet.")
+    b.hear("tell me about volcanoes")
+    assert b.requests() == []
+    third = b.hear("i want to know about volcanoes")
+    assert third.endswith("so I asked your parent if I can.")
+    [r] = b.requests("open")
+    assert (r["topic"], r["word"], r["asks"]) == ("volcano", "volcanoes", 3)
+    assert b.hear("volcanoes?").endswith("They haven't answered yet.")
+    # asking is not a grant: the request changes nothing at the gate
+    assert not b.authority.may_learn("simple.wikipedia.org", "volcano")["allowed"]
+    # the parent answers through inbin-gate (a one-time approval signed by its code)
+    _approve(b, "learn_about", "volcano")
+    events = b.self_learn()
+    assert any(e["step"] == "learned" and e["topic"] == "volcano" for e in events)
+    assert b.requests("granted")[0]["topic"] == "volcano"
+    assert b.hear("what are volcanoes?").startswith("Volcanoes are openings")
+
+
+def test_a_parent_who_says_no_stops_the_asking():
+    b = Barth.birth("g8", seed=1)
+    owner_says(b, "learn from simple.wikipedia.org about dinosaurs")
+    for m in ["what are volcanoes?", "tell me about volcanoes", "volcanoes please"]:
+        b.hear(m)
+    assert b.decline("volcano")["status"] == "declined"
+    assert b.hear("what are volcanoes?").endswith("Your parent said not to learn about volcanoes for now.")
+    assert b.requests("open") == []
+    assert all(e.get("topic") != "volcano" for e in b.self_learn())   # it does not keep trying
+
+
+def test_a_definition_may_start_with_an_article():
+    from barth.knowledge import _fits, content_words
+    q = "what are volcanoes?"
+    assert _fits(q, "A volcano is a mountain that has lava coming out.", content_words(q)) == 1

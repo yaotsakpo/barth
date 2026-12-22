@@ -190,7 +190,8 @@ class Barth:
                 said, self.last_sources, unknown = kn
                 self.last_trace = []
                 if unknown and not self.authority.may_learn(None, unknown)["allowed"]:
-                    said += " I'm not allowed to learn about it yet."
+                    word = re.match(r"I don't know about (.+?) yet\.", said)
+                    said += " " + self._blocked(unknown, word.group(1) if word else unknown, message)
         if reply and self.last_sources is None:
             said = self.say(context, recall)
         self.life["said_log"] = (self.life["said_log"] + [said])[-200:]
@@ -287,13 +288,56 @@ class Barth:
         return [e.text.rstrip("\n").split("\n")[-1] for e in self.memory.episodes
                 if e.kind == "heard" and not e.topic.startswith(("where is the", "how many", "what color", "how big"))]
 
+    # ---------- asking the parent: a child keeps asking about something it may not learn ----------
+
+    ASK_AFTER = 3  # times the child raises a blocked topic before Barth asks the parent
+
+    def requests(self, status: str | None = None) -> list[dict]:
+        """What Barth asked its owner to let it learn. Barth can ask; only the owner can grant,
+        through inbin-gate (a signed one-time approval, or the signed policy)."""
+        rs = self.life.setdefault("requests", [])
+        return [r for r in rs if status is None or r["status"] == status]
+
+    def _blocked(self, topic: str, word: str, message: str) -> str:
+        """The child raised a topic Barth may not learn. Count it; at ASK_AFTER, ask the parent.
+        Returns what Barth tells the child."""
+        mine = [r for r in self.requests() if r["topic"] == topic]
+        if mine and mine[-1]["status"] == "declined":
+            return f"Your parent said not to learn about {word} for now."
+        if mine and mine[-1]["status"] == "open":
+            r = mine[-1]
+            r["asks"] += 1
+            r["examples"] = (r["examples"] + [message])[-3:]
+            return "I asked your parent if I can learn about it. They haven't answered yet."
+        counts = self.life.setdefault("blocked_asks", {})
+        seen = counts.setdefault(topic, [])
+        seen.append(message)
+        if len(seen) < self.ASK_AFTER:
+            return "I'm not allowed to learn about it yet."
+        self.life["requests"].append({
+            "id": f"r{len(self.life['requests']) + 1:03d}", "topic": topic, "word": word,
+            "asks": len(seen), "examples": seen[-3:], "opened": time.time(), "status": "open"})
+        del counts[topic]
+        return "I'm not allowed to learn about it yet, so I asked your parent if I can."
+
+    def decline(self, topic: str) -> dict | None:
+        """The owner says no. Barth stops asking, and tells the child so."""
+        for r in reversed(self.requests()):
+            if r["topic"] == topic and r["status"] == "open":
+                r.update(status="declined", decided=time.time())
+                return r
+        return None
+
     def self_learn(self, max_topics: int = 3) -> list[dict]:
         """Barth decides by itself what to learn, from what its owner keeps talking about, and
         where to learn it. inbin-gate rules on every source; Barth uses the first one allowed.
         Returns what happened, step by step."""
         events: list[dict] = []
         learned = self.life.setdefault("learned", {})
-        todo = [(t, n) for t, n in interests(self.owner_messages()) if t not in learned][:max_topics]
+        declined = {r["topic"] for r in self.requests() if r["status"] == "declined"}
+        asked = {r["topic"] for r in self.requests() if r["status"] == "open"}
+        todo = [(t, n) for t, n in interests(self.owner_messages()) if t not in learned and t not in declined]
+        todo = sorted(todo, key=lambda x: x[0] not in asked)[:max_topics]  # what the parent was asked about first
         for topic, n in todo:
             why = f"its owner talked about {topic} in {n} messages"
             events.append({"step": "wants", "topic": topic, "why": why})
@@ -320,6 +364,9 @@ class Barth:
                     break
                 self.read(text, source=source)
                 learned[topic] = {"source": source, "chars": len(text), "t": time.time()}
+                for r in self.requests():
+                    if r["topic"] == topic and r["status"] == "open":
+                        r.update(status="granted", decided=time.time())
                 events.append({"step": "learned", "topic": topic, "source": source, "chars": len(text)})
                 break
         return events
