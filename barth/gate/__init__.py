@@ -43,7 +43,7 @@ class GateUnavailable(RuntimeError):
 
 
 GATE_REPO = "https://github.com/yaotsakpo/inbin-gate.git"
-GATE_COMMIT = "804a370a6452dfa700ed96360f7fc4407e8a373a"  # the version Barth is tested against
+GATE_COMMIT = "2bb7483a043e19779edaf28de3a945ef672fdce1"  # the version Barth is tested against
 
 
 def gate_dir() -> Path:
