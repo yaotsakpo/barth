@@ -17,6 +17,8 @@ Today's chatbots for kids start from a model that already knows everything, then
 
 A child keeps talking about dinosaurs and volcanoes. The parent allows one source and two topics.
 
+![Barth demo: a child talks about dinosaurs and volcanoes; inbin-gate allows only what the parent signed](docs/img/demo.gif)
+
 ```bash
 uv run python demo/curious_kid.py          # the whole scene, paced for a video
 uv run python demo/curious_kid.py --fast   # no pauses
