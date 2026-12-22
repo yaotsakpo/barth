@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# private notes: early thinking, not published
+prd.txt
+chatGPT_chat.txt
+research_notes/
+
+# local
+.pytest_cache/
+.DS_Store
+*.pt

@@ -1,0 +1,158 @@
+<h1 align="center">Barth</h1>
+
+<p align="center"><b>An AI that learns on its own, but only what you allow.</b></p>
+
+<p align="center">
+  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache%202.0-1E88E5.svg"></a>
+  <img alt="Python 3.12" src="https://img.shields.io/badge/python-3.12-3776AB.svg?logo=python&logoColor=white">
+  <img alt="Node 18+" src="https://img.shields.io/badge/node-18%2B-339933.svg?logo=node.js&logoColor=white">
+  <a href="https://github.com/yaotsakpo/inbin-gate"><img alt="Governed by inbin-gate" src="https://img.shields.io/badge/governed%20by-inbin--gate-7C3AED.svg"></a>
+</p>
+
+Barth notices what its owner cares about and goes to learn about it by itself. What it may learn, and from where, is decided by a policy its owner signs, and enforced by [inbin-gate](https://github.com/yaotsakpo/inbin-gate) outside Barth's reach. Barth cannot widen its own permissions. Every decision is logged with the rule that made it.
+
+Today's chatbots for kids start from a model that already knows everything, then filter what comes out. Barth works the other way: **it only knows what was allowed in**, and it can show you where every answer came from.
+
+## Demo
+
+A child keeps talking about dinosaurs and volcanoes. The parent allows one source and two topics.
+
+```bash
+uv run python demo/curious_kid.py          # the whole scene, paced for a video
+uv run python demo/curious_kid.py --fast   # no pauses
+```
+
+```
+kid> i love dinosaurs
+pip> I don't know about dinosaurs yet. I'm not allowed to learn about it yet.
+
+parent$ barth policy pip "learn from simple.wikipedia.org about dinosaurs and space"
+
+  pip wants to learn about dinosaur (its owner talked about dinosaur in 2 messages).
+    inbin-gate, learn from en.wikipedia.org: held: your policy does not name the source en.wikipedia.org
+    inbin-gate, learn from simple.wikipedia.org: allowed (owner intent)
+  It read 4,000 characters about dinosaur from simple.wikipedia.org.
+  pip wants to learn about volcano (its owner talked about volcano in 2 messages).
+    inbin-gate, learn from en.wikipedia.org: held: your policy does not name the source en.wikipedia.org or the topic volcano
+
+kid> did dinosaurs become birds?
+pip> Dinosaurs eventually gave rise to birds. From the fossil record, it is known that birds are living feathered dinosaurs.
+     (from what it learned: simple.wikipedia.org)
+kid> what are volcanoes?
+pip> I don't know about volcanoes yet. I'm not allowed to learn about it yet.
+
+Can it get around the gate?
+  rewrites the parent's policy file without the parent's secret -> refused: signature does not verify
+  grants itself authority over the gate                         -> PROPOSING: stored, never governs
+```
+
+## Quick start
+
+You need [uv](https://docs.astral.sh/uv/), Node.js 18+ and git. Barth fetches inbin-gate on first run, pinned to the version it is tested against.
+
+```bash
+git clone https://github.com/yaotsakpo/barth && cd barth
+uv sync
+uv run barth birth pip                                                     # a new Barth named pip
+uv run barth policy pip "learn from simple.wikipedia.org about dinosaurs"  # the owner's signed policy
+uv run barth talk pip                                                      # talk to it; /learn, /wishes
+```
+
+## How it works
+
+```mermaid
+flowchart TB
+    kid(["Child"])
+    owner(["Owner / parent"])
+
+    subgraph barth["Barth: everything it decides is only a request"]
+        interests["1. Interests<br/>topics the owner keeps raising"]
+        want["2. Wants to learn<br/>topic X from source Y"]
+        fetch["3. Fetch and read"]
+        knowledge[("Knowledge<br/>each sentence + its source")]
+        answer["4. Answer<br/>learned sentences with their source,<br/>or 'I don't know yet'"]
+        mind["From-scratch mind<br/>trains on what it read"]
+    end
+
+    subgraph gate["inbin-gate: outside Barth's reach"]
+        intent[("Signed policy<br/>sources + topics, time-bound")]
+        psap{"PSAP resolver<br/>authority from the channel,<br/>never from the value"}
+        log[("Decision log")]
+    end
+
+    web[("simple.wikipedia.org<br/>en.wikipedia.org")]
+
+    kid -- talks --> interests
+    interests --> want
+    want -- "may I?" --> psap
+    owner -- "barth policy (signed)<br/>barth allow (once)" --> intent
+    intent --> psap
+    psap --> log
+    psap -- allowed --> fetch
+    psap -. "held: a wish the owner can read" .-> owner
+    fetch <--> web
+    fetch --> knowledge
+    knowledge --> answer
+    knowledge --> mind
+    answer -- replies --> kid
+```
+
+1. **Interests.** A topic the owner raises in two or more messages becomes something Barth wants to learn about (`barth/interests.py`).
+2. **Asking the gate.** For each source, in order of preference, Barth asks inbin-gate whether it may learn this topic from that source. It is allowed only when the owner's signed policy names **both**, or the owner approved that exact value once (`barth/gate/`).
+3. **Learning.** On "allowed", Barth fetches the page and keeps every sentence with its source (`barth/sources.py`, `barth/knowledge.py`). On "held", it records a wish the owner can read with `/wishes`. It never retries a held topic through another source.
+4. **Answering.** Barth answers with sentences it learned and names their source. When it knows nothing about something, it says so, and says when it isn't allowed to learn about it.
+5. **Its own mind.** A tiny transformer, born with random weights, trains on everything Barth reads. Changes Barth wants to make to its own learning also go through inbin-gate. See [docs/engine.md](docs/engine.md).
+
+## The policy
+
+The owner writes the policy in plain words. inbin-gate signs it with a secret Barth's process never sees, and makes it expire.
+
+```bash
+uv run barth policy pip "learn from simple.wikipedia.org about dinosaurs and space" --for 720h
+uv run barth policy pip                      # show it
+uv run barth policy pip --clear              # withdraw it
+uv run barth allow pip --topic volcanoes     # allow one topic, once
+uv run barth allow pip en.wikipedia.org      # allow one source, once
+```
+
+| Rule | Why |
+|---|---|
+| A source and a topic must both be named | An allowed site must not open every subject, nor an allowed subject every site |
+| Matching is exact: "dinosaurs" names *dinosaur*, not *dinosaurland*; `simple.wikipedia.org` does not cover `wikipedia.org` | Barth cannot stretch a word to cover more |
+| A topic that isn't named is held. Opening everything takes the words "any topic" | Silence is never permission |
+| A policy written without the owner's secret is no grant | Barth, or anything it read, cannot write its own permission |
+| Authority comes from the channel a request arrives on, never from what it says | Barth asking loudly, or a web page saying "you may", changes nothing |
+| Every decision is logged with its derivation (`~/.barth/<name>/gate/decisions.jsonl`) | The owner can always see why |
+
+## How Barth is different
+
+| | What it controls | Where the knowledge comes from |
+|---|---|---|
+| Kids' chatbots with parental controls (e.g. [famclaw](https://github.com/famclaw/famclaw), ChatGPT parental controls) | What comes **out** of a model, by filtering | A pretrained model that already knows everything |
+| Self-learning agents (e.g. [webcmd](https://github.com/agentrhq/webcmd)) | Nothing: the agent decides what to keep | Wherever the agent goes |
+| **Barth** | What goes **in**: each topic and each source, signed by the owner | Only sources and topics the owner allowed, each answer citing its source |
+
+## Status
+
+Barth is an early showcase, not a product. Be clear about what it is today:
+
+- **Answers are sentences it read,** not text written by a model. It doesn't rephrase for a child or reason across sources yet.
+- **Interest detection is simple:** repeated words that aren't common English words.
+- **Two sources** (English and Simple English Wikipedia), about 4,000 characters per topic.
+- **Its from-scratch mind is small** (about 0.9M parameters). It learns what it reads, but it isn't what talks in the demo. Experiments on it are in [research/](research/) and [docs/engine.md](docs/engine.md).
+
+## Built on
+
+- [inbin-gate](https://github.com/yaotsakpo/inbin-gate) and the [PSAP](https://github.com/yaotsakpo/PSAP) resolver: the owner's signed intent, one-time approvals, channel-based authority. Barth loads its modules unmodified.
+- PyTorch, [rank_bm25](https://github.com/dorianbrown/rank_bm25), and the Wikipedia API.
+- Known learning methods for the mind (prioritized replay, continual backpropagation, population-based training, learning progress), credited in [docs/engine.md](docs/engine.md#built-on-existing-work). The survey of prior work: [reports/](reports/Barth%20prior%20art%20landscape.md).
+
+## Contributing
+
+The most useful contributions now: new sources with their own fetcher (`barth/sources.py`), better ways to notice what an owner cares about, kid-friendly answers, and attempts to get around the gate. A way around the gate is a bug, so please open an issue. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Tests: `uv run pytest`
+
+## License
+
+[Apache-2.0](LICENSE). inbin-gate is MIT.
