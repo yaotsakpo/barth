@@ -12,3 +12,4 @@ research_notes/
 .pytest_cache/
 .DS_Store
 *.pt
+*.mp4
