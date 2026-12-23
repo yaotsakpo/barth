@@ -70,12 +70,12 @@ def test_parent_signs_a_policy_and_answers_a_request(site):
     assert parent(url + "/api/parent/login", {"pin": "4321"})[0] == 200
     s = parent(url + "/api/parent/policy", {"sources": ["simple.wikipedia.org", "evil.example"],
                                             "topics": ["dinosaurs"], "duration": "1 day"})[1]
-    assert s["statement"] == "learn from simple.wikipedia.org about dinosaurs"   # unknown sources dropped
+    assert s["statement"] == "learn from simple.wikipedia.org about dinosaur"   # unknown sources dropped; the topic as Barth names it
     assert [r["word"] for r in s["requests"]] == ["volcanoes"]
     wait_learning(family)
     assert not family.b.authority.may_learn("simple.wikipedia.org", "volcano")["allowed"]
 
-    s = parent(url + "/api/parent/request", {"topic": "volcanoes", "action": "once"})[1]
+    s = parent(url + "/api/parent/request", {"topic": "volcano", "action": "once"})[1]
     assert s["requests"] == []
     wait_learning(family)
     assert "volcano" in family.b.life["learned"]
@@ -89,6 +89,18 @@ def test_a_policy_needs_a_source_and_a_topic(site):
     parent(url + "/api/parent/login", {"pin": "4321"})
     assert parent(url + "/api/parent/policy", {"sources": [], "topics": ["space"]})[0] == 400
     assert parent(url + "/api/parent/policy", {"sources": ["simple.wikipedia.org"], "topics": []})[0] == 400
+
+
+def test_any_topic_needs_the_parent_to_confirm_the_warning(site):
+    url, family = site
+    parent = client()
+    parent(url + "/api/parent/login", {"pin": "4321"})
+    code, r = parent(url + "/api/parent/policy", {"sources": ["simple.wikipedia.org"], "any_topic": True})
+    assert code == 400 and "fire" in r["error"]
+    assert family.b.authority.intent() is None                     # nothing was signed
+    code, r = parent(url + "/api/parent/policy", {"sources": ["simple.wikipedia.org"], "any_topic": True,
+                                                  "confirm_any_topic": True})
+    assert code == 200 and r["statement"] == "learn from simple.wikipedia.org about any topic"
 
 
 def test_sandbox_visitors_each_get_their_own_barth(monkeypatch):

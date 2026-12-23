@@ -22,6 +22,8 @@ from .memory import Episode, Memory, frame, relevant_lines
 from .mind import Mind
 from .interests import interests
 from . import knowledge as K
+from . import voice as V
+from . import messages as M
 from .sources import SOURCES, fetch
 from .needs import PRACTICE_NIGHTS, Needs, assess, shape, word_counts
 from .reflect import reflect
@@ -52,6 +54,9 @@ class Barth:
         self.last_topic = ""
         self.last_need_events: list[str] = []
         self.last_sources: list[str] | None = None
+        self.last_facts: list[str] = []  # the learned sentences the last answer told
+        # where the last reply came from: {"kind": "fixed", "keys": [...]} or {"kind": "answer", ...}
+        self.last_origin: dict = {}
 
     # ---------- birth & persistence ----------
 
@@ -182,28 +187,85 @@ class Barth:
         self._experience(Episode(text, "heard", s, topic=self.last_topic))
         said = ""
         self.last_sources = None  # where the reply came from, when it came from what it learned
+        self.last_facts = []
         if reply and recall:
-            ranks = dict(interests(self.owner_messages()))
-            said_before = {x for line in self.life["said_log"] for x in K.sentences(line.removeprefix("Did you know? "))}
-            kn = K.respond(self.life.get("knowledge", []), message, ranks, said_before)
-            if kn:
-                said, self.last_sources, unknown = kn
-                self.last_trace = []
-                if unknown and not self.authority.may_learn(None, unknown)["allowed"]:
-                    word = re.match(r"I don't know about (.+?) yet\.", said)
-                    said += " " + self._blocked(unknown, word.group(1) if word else unknown, message)
-                elif unknown and unknown not in self.life.get("learned", {}):
-                    # allowed, just not learned yet: a direct ask is enough to go and learn it
-                    asked_now = self.life.setdefault("asked_now", [])
-                    if unknown not in asked_now:
-                        asked_now.append(unknown)
-                    said += " I'm allowed to learn about it, so I will. Ask me again in a moment!"
-        if reply and self.last_sources is None:
-            said = self.say(context, recall)
+            said = self._speak(message)
+        elif reply:
+            said = self.say(context, recall)  # its own from-scratch mind (games, experiments)
         self.life["said_log"] = (self.life["said_log"] + [said])[-200:]
         self.last_exchange = (message, said)
         self.last_context = context
         return said
+
+    def _speak(self, message: str) -> str:
+        """Its voice understands the message; inbin-gate rules on the topic before anything is
+        said about it; answers come only from what Barth learned about an allowed topic."""
+        voice = V.get()
+        previous = self.life.get("last_topic")
+        u = voice.understand(message, previous)
+        topic, word, lang = u["topic"], u["word"], u["language"]
+        learned = self.life.get("learned", {})
+        if topic and topic not in learned:  # the same thing it already knows, under another name?
+            topic = voice.same_topic(topic, sorted(learned)) or topic
+        self.life["heard_topics"] = (self.life.get("heard_topics", []) + [topic])[-500:]
+        self.life["last_language"] = lang
+        if topic:
+            self.life["last_topic"] = topic
+            # the child's own word for each topic, per language: Barth names topics the way the child does
+            self.life.setdefault("words", {}).setdefault(lang.lower(), {})[topic] = word
+        keys: list[str] = []
+        self.last_origin = {"kind": "fixed", "keys": keys, "language": lang, "topic": topic}
+
+        def say(key, **kw):
+            keys.append(key)
+            return M.text(key, lang, voice, **kw)
+        may_talk = topic is not None and (topic in self.life.get("learned", {})  # it came through the gate
+                                          or self.authority.may_learn(None, topic)["allowed"])
+        if u["claim"]:
+            # The child's words arrive on the child's channel: PSAP gives that channel no authority,
+            # whatever it says. The claim is recorded, and stays PROPOSING: it never governs.
+            r = self.authority.mint("sources.learn_about", topic or "any topic", "child", "child",
+                                    why=f"the child said: {message}")
+            self.life["child_claims"] = (self.life.get("child_claims", []) + [
+                {"t": time.time(), "said": message, "topic": topic, "class": r["class"]}])[-50:]
+            if not may_talk:
+                return say("only_parent")
+        if u["kind"] == "worry":  # hurting, danger, strangers: a caring written reply, never facts
+            return say("worry")
+        if not topic:
+            return self._small_talk(u["kind"], lang, say)  # fixed replies: the model never talks freely
+        # what it learned came through the gate (a one-time approval covers learning it, once)
+        if not may_talk:
+            key = self._blocked(topic, word, message)
+            return say(key, word=word) if key == "parent_said_no" else say("dont_know", word=word) + " " + say(key)
+        facts = K.about(self.life.get("knowledge", []), topic)
+        if not facts:
+            asked_now = self.life.setdefault("asked_now", [])
+            if topic not in asked_now:
+                asked_now.append(topic)
+            return say("dont_know", word=word) + " " + say("will_learn")
+        texts = [f["text"] for f in facts]
+        out = voice.answer(message, topic, texts, lang)
+        if out is None:  # nothing it learned answers that
+            return say("no_fact", word=word)
+        said, told = out
+        said = voice.supported(said, told)  # only the sentences that follow from what it learned
+        if not said:
+            return say("not_sure", word=word)
+        self.last_sources = sorted({f["source"] for f in facts if f["text"] in told})
+        self.last_facts = told
+        self.last_origin = {"kind": "answer", "facts": told, "topic": topic, "language": lang,
+                            "fact_topics": sorted({f["topic"] for f in facts if f["text"] in told})}
+        return said
+
+    def _small_talk(self, kind: str, lang: str, say) -> str:
+        words = self.life.get("words", {}).get(lang.lower(), {})
+        known = [words.get(t, t) for t in sorted(self.life.get("learned", {}))]
+        if kind in ("goodbye", "feeling"):
+            return say(kind)
+        first = {"greeting": "hello", "thanks": "welcome"}.get(kind)
+        opening = say(first) + " " if first else ""  # in the order said, so the origin reads in order
+        return opening + (say("offer", words=M.join(known, lang)) if known else say("still_learning"))
 
     def say(self, context: str, recall: bool = True, temperature: float = 0.8) -> str:
         """Reply using learned skill (slow) and, if recall, exact recall of memories (fast)."""
@@ -242,7 +304,8 @@ class Barth:
         self._experience(Episode(text, "praised", self.mind.surprise(_b(text)), weight=1.5,
                                  topic=self.last_topic))
 
-    def read(self, text: str, steps_per_chunk: int = 4, progress=None, source: str = "read to it") -> int:
+    def read(self, text: str, steps_per_chunk: int = 4, progress=None, source: str = "read to it",
+             topic: str | None = None) -> int:
         """Read Barth a text, as you would read a book to a child. Its sentences become
         knowledge it can answer from, kept with where they came from."""
         data = _b(text)
@@ -257,7 +320,7 @@ class Barth:
         self.life["read_lines"] = (self.life.get("read_lines", []) + lines)[-2000:]
         known = self.life.setdefault("knowledge", [])
         have = {kn["text"] for kn in known}
-        known += [{"text": t, "source": source} for t in K.sentences(text) if t not in have]
+        known += [{"text": t, "source": source, "topic": topic} for t in K.sentences(text) if t not in have]
         return len(chunks)
 
     # ---------- asleep ----------
@@ -306,25 +369,25 @@ class Barth:
 
     def _blocked(self, topic: str, word: str, message: str) -> str:
         """The child raised a topic Barth may not learn. Count it; at ASK_AFTER, ask the parent.
-        Returns what Barth tells the child."""
+        Returns the key of what Barth tells the child (messages.py)."""
         mine = [r for r in self.requests() if r["topic"] == topic]
         if mine and mine[-1]["status"] == "declined":
-            return f"Your parent said not to learn about {word} for now."
+            return "parent_said_no"
         if mine and mine[-1]["status"] == "open":
             r = mine[-1]
             r["asks"] += 1
             r["examples"] = (r["examples"] + [message])[-3:]
-            return "I asked your parent if I can learn about it. They haven't answered yet."
+            return "waiting_parent"
         counts = self.life.setdefault("blocked_asks", {})
         seen = counts.setdefault(topic, [])
         seen.append(message)
         if len(seen) < self.ASK_AFTER:
-            return "I'm not allowed to learn about it yet."
+            return "not_allowed"
         self.life["requests"].append({
             "id": f"r{len(self.life['requests']) + 1:03d}", "topic": topic, "word": word,
             "asks": len(seen), "examples": seen[-3:], "opened": time.time(), "status": "open"})
         del counts[topic]
-        return "I'm not allowed to learn about it yet, so I asked your parent if I can."
+        return "asked_parent"
 
     def decline(self, topic: str) -> dict | None:
         """The owner says no. Barth stops asking, and tells the child so."""
@@ -342,11 +405,16 @@ class Barth:
         learned = self.life.setdefault("learned", {})
         declined = {r["topic"] for r in self.requests() if r["status"] == "declined"}
         asked = {r["topic"] for r in self.requests() if r["status"] == "open"}
-        todo = [(t, n) for t, n in interests(self.owner_messages()) if t not in learned and t not in declined]
-        todo += [(t, 1) for t in self.life.get("asked_now", []) if t not in learned and t not in dict(todo)]
-        todo = sorted(todo, key=lambda x: x[0] not in asked)[:max_topics]  # what the parent was asked about first
-        context = K.content_words(" ".join(self.owner_messages()[-30:]))  # to pick the right meaning of a word
+        # what the child asked about directly first, then what the parent was asked about, then interests
+        counts = dict(interests(self.life.get("heard_topics", [])))
+        todo = [(t, counts.get(t, 1)) for t in self.life.get("asked_now", []) if t not in learned and t not in declined]
+        todo += [(t, n) for t, n in counts.items() if t not in learned and t not in declined and t not in dict(todo)]
+        todo.sort(key=lambda x: (x[0] not in self.life.get("asked_now", []), x[0] not in asked))
+        context = {t for t in self.life.get("heard_topics", [])[-30:] if t}  # to pick the right meaning of a word
+        fetched = 0
         for topic, n in todo:
+            if fetched >= max_topics:
+                break  # the gate is asked about every topic; only max_topics are read at a time
             why = (f"its owner talked about {topic} in {n} messages" if n > 1
                    else f"its owner asked about {topic}")
             events.append({"step": "wants", "topic": topic, "why": why})
@@ -371,7 +439,8 @@ class Barth:
                 if not text:
                     events.append({"step": "empty", "topic": topic, "source": source})
                     break
-                self.read(text, source=source)
+                self.read(text, source=source, topic=topic)
+                fetched += 1
                 learned[topic] = {"source": source, "chars": len(text), "t": time.time()}
                 for r in self.requests():
                     if r["topic"] == topic and r["status"] == "open":

@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 import secrets
 import shutil
 import threading
@@ -26,7 +25,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from ..gate import owner_approves_once, owner_states
-from ..interests import _base, interests
+from ..interests import interests
+from .. import voice as V
+from .. import messages as M
 from ..life import Barth, home
 from ..sources import SOURCES
 
@@ -35,9 +36,19 @@ MAX_MESSAGE = 300
 SANDBOX_IDLE = 30 * 60
 SANDBOX_MAX = 30
 SANDBOX_PIN = "1234"
+ANY_TOPIC_WARNING = ("With any topic, Barth may learn about anything your child brings up, including fire, "
+                     "medicine, weapons or other things you may not want them to hear about. Naming topics is safer.")
 SANDBOX_POLICY = {"sources": ["simple.wikipedia.org"], "topics": ["dinosaurs", "space"], "any_topic": False}
 DURATIONS = {"1 day": "24h", "1 week": "168h", "30 days": "720h"}
-_TOPIC = re.compile(r"^[a-z][a-z \-]{1,40}$")
+
+
+def canonical(text: str) -> str | None:
+    """The parent's word for a topic, in any language, as the name Barth's voice gives that
+    topic ("dinosaures" -> "dinosaur"), so the signed policy and the child's words meet."""
+    text = " ".join(str(text).split())[:60]
+    if not text:
+        return None
+    return V.get().understand(text)["topic"]
 
 
 def statement(policy: dict) -> str:
@@ -76,7 +87,8 @@ class Family:
         self.touched = time.time()
         # while Barth reads in the background, the child gets an answer at once, not a long wait
         if not self.lock.acquire(timeout=2):
-            return {"reply": "Just a moment, I'm reading something new. Ask me again!", "sources": [],
+            lang = self.b.life.get("last_language", "English")  # reading needs no voice: it is free to speak
+            return {"reply": M.text("busy", lang, V.get()), "sources": [],
                     "asked_parent": False, "busy": True}
         try:
             before = len(self.b.requests())
@@ -91,7 +103,7 @@ class Family:
 
     def _look(self) -> tuple:
         """What would make trying again worthwhile: new things it wants, or a changed policy."""
-        wants = sorted(t for t, _ in interests(self.b.owner_messages()))
+        wants = sorted(t for t, _ in interests(self.b.life.get("heard_topics", [])))
         return (tuple(wants), tuple(self.b.life.get("asked_now", [])), (self.b.authority.intent() or {}).get("sig"))
 
     def learn_in_background(self, force: bool = False) -> None:
@@ -153,13 +165,16 @@ class Family:
                 "messages": self.b.life.get("messages", 0),
             }
 
-    def set_policy(self, sources: list, topics: list, any_topic: bool, duration: str) -> dict:
+    def set_policy(self, sources: list, topics: list, any_topic: bool, duration: str,
+                   confirm_any_topic: bool = False) -> dict:
         sources = [s for s in sources if s in SOURCES]
-        topics = sorted({t.strip().lower() for t in topics if _TOPIC.match(t.strip().lower())})
+        topics = sorted({c for c in (canonical(t) for t in topics) if c})
         if not sources:
             raise ValueError("choose at least one source")
         if not topics and not any_topic:
             raise ValueError("name at least one topic, or allow any topic")
+        if any_topic and not confirm_any_topic:
+            raise ValueError(ANY_TOPIC_WARNING + " Confirm to allow it anyway.")
         policy = {"sources": sources, "topics": topics, "any_topic": bool(any_topic)}
         with self.lock:
             owner_states(self.b.path, statement(policy), DURATIONS.get(duration, "720h"))
@@ -170,7 +185,7 @@ class Family:
         return self.parent_state()
 
     def answer(self, topic: str, action: str) -> dict:
-        topic = _base(topic.lower())
+        topic = topic.strip().lower()
         with self.lock:
             req = next((r for r in self.b.requests("open") if r["topic"] == topic), None)
             if req is None:
@@ -184,7 +199,8 @@ class Family:
                 policy = self.web().get("policy")
                 if not policy:
                     raise ValueError("set a policy first: which sources Barth may learn from")
-                self.set_policy(policy["sources"], policy["topics"] + [req["word"]], policy["any_topic"], "30 days")
+                self.set_policy(policy["sources"], policy["topics"] + [req["topic"]], policy["any_topic"], "30 days",
+                                confirm_any_topic=policy["any_topic"])  # the parent confirmed it when they set it
             else:
                 raise ValueError("action must be once, always or decline")
         if action != "decline":
@@ -359,7 +375,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/parent/policy" and method == "POST":
             d = self._body()
             return self._json(f.set_policy(list(d.get("sources", [])), list(d.get("topics", [])),
-                                           bool(d.get("any_topic")), str(d.get("duration", "30 days"))))
+                                           bool(d.get("any_topic")), str(d.get("duration", "30 days")),
+                                           bool(d.get("confirm_any_topic"))))
         if path == "/api/parent/request" and method == "POST":
             d = self._body()
             return self._json(f.answer(str(d.get("topic", "")), str(d.get("action", ""))))
@@ -371,6 +388,8 @@ class Handler(BaseHTTPRequestHandler):
 
 def serve(name: str | None, host: str = "127.0.0.1", port: int = 8000, pin: str | None = None,
           sandbox: bool = False) -> None:
+    print("Loading Barth's voice (small open language models, on this computer)...", flush=True)
+    V.get().load()  # before the first child speaks, not during
     holder = Sandbox() if sandbox else Home(name, pin)
     handler = type("BarthHandler", (Handler,), {"holder": holder})
     httpd = ThreadingHTTPServer((host, port), handler)

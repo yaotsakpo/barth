@@ -125,6 +125,11 @@ a { color: var(--accent); }
 }
 .err { color: var(--no); font-size: 15px; min-height: 1.5em; }
 .ok { color: var(--accent); font-size: 15px; min-height: 1.5em; }
+.warn {
+  margin: 8px 0 0; padding: 10px 12px; border-radius: 10px; font-size: 15px;
+  color: var(--no); background: color-mix(in srgb, var(--no) 10%, transparent);
+}
+.warn[hidden] { display: none; }
 
 .btn {
   border: 1px solid var(--line); background: var(--card); border-radius: 10px;

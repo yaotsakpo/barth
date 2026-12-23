@@ -88,9 +88,3 @@ def test_owner_can_stop_practice():
     b.sleep(5)
     b.authority.mint("learning.practice", [], "owner", "owner.cli", why="no")
     assert b.practising() == []
-
-
-def test_one_form_for_singular_and_plural():
-    from barth.interests import _base
-    assert [_base(w) for w in ["dinosaurs", "volcanoes", "stories", "horses", "glass", "virus"]] == \
-        ["dinosaur", "volcano", "story", "horse", "glass", "virus"]

@@ -81,12 +81,14 @@ function render(s) {
   }
   topics = s.policy ? [...s.policy.topics] : [];
   $("anyTopic").checked = !!(s.policy && s.policy.any_topic);
+  $("anyWarn").hidden = !$("anyTopic").checked;
   renderTags();
   const dur = $("duration");
   if (!dur.options.length) for (const d of s.durations) dur.append(el("option", { value: d, textContent: d }));
   dur.value = "30 days";
   $("signed").textContent = s.statement
-    ? `Signed policy: "${s.statement}" · valid until ${new Date(s.expires).toLocaleString()}`
+    ? `Signed policy: "${s.statement}" · valid until ${new Date(s.expires).toLocaleString()}` +
+      (s.policy && s.policy.any_topic ? " · Any topic: Barth may learn about anything your child brings up." : "")
     : `No valid policy${s.invalid ? ` (${s.invalid})` : ""}: Barth may not learn anything yet.`;
 
   // learned
@@ -118,8 +120,12 @@ $("tagInput").addEventListener("keydown", (e) => {
   e.target.value = "";
 });
 
+$("anyTopic").addEventListener("change", () => { $("anyWarn").hidden = !$("anyTopic").checked; });
+
 $("policyForm").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const anyTopic = $("anyTopic").checked;
+  if (anyTopic && !confirm($("anyWarn").textContent + "\n\nAllow any topic anyway?")) return;
   $("policyErr").textContent = $("policyOk").textContent = "";
   const pending = $("tagInput").value.trim().toLowerCase();
   if (pending && !topics.includes(pending)) topics.push(pending);
@@ -128,7 +134,7 @@ $("policyForm").addEventListener("submit", async (e) => {
   try {
     render(await api("/api/parent/policy", {
       sources: [...document.querySelectorAll("#sources input:checked")].map((i) => i.value),
-      topics, any_topic: $("anyTopic").checked, duration: $("duration").value,
+      topics, any_topic: anyTopic, confirm_any_topic: anyTopic, duration: $("duration").value,
     }));
     $("policyOk").textContent = "Signed by inbin-gate. Barth follows it from now on.";
   } catch (err) {

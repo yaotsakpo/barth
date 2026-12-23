@@ -11,7 +11,7 @@
 
 Barth notices what its owner cares about and goes to learn about it by itself. What it may learn, and from where, is decided by a policy its owner signs, and enforced by [inbin-gate](https://github.com/yaotsakpo/inbin-gate) outside Barth's reach. Barth cannot widen its own permissions. Every decision is logged with the rule that made it.
 
-Today's chatbots for kids start from a model that already knows everything, then filter what comes out. Barth works the other way: **it only knows what was allowed in**, and it can show you where every answer came from.
+Today's chatbots for kids let a model answer from everything it already knows, then filter what comes out. Barth uses a small open model only for language: **it talks only about topics the parent signed off on, and it answers only from what it learned from allowed sources**, naming the source each time. It understands and answers in the child's language.
 
 ## Demo
 
@@ -81,7 +81,7 @@ uv run barth serve pip --host 0.0.0.0           # open it on a tablet on your ho
 uv run barth serve --sandbox                    # the try-it site: a throwaway Barth per visitor
 ```
 
-Each Barth is its own: its own folder (`~/.barth/<name>/`) with its own mind, memory and knowledge, and its own gate home with its own secret, signed policy and decision log. Nothing is shared between Barths. In `--sandbox` mode every visitor gets a separate Barth with a preset policy, deleted after 30 minutes idle; it is a demo, not for real children's use. `docker build -t barth-sandbox .` builds the sandbox site.
+Each Barth is its own: its own folder (`~/.barth/<name>/`) with its own mind, memory and knowledge, and its own gate home with its own secret, signed policy and decision log. Nothing is shared between Barths. In `--sandbox` mode every visitor gets a separate Barth with a preset policy, deleted after 30 minutes idle; it is a demo, not for real children's use. `docker build -t barth-sandbox .` builds the sandbox site, but the image is not yet set up for Barth's voice: on a CPU-only server the models would download on first use and answers would be slow.
 
 ## How it works
 
@@ -91,11 +91,12 @@ flowchart TB
     owner(["Owner / parent"])
 
     subgraph barth["Barth: everything it decides is only a request"]
+        voice["Voice: small open models, on your computer<br/>understand the child, in any language"]
         interests["1. Interests<br/>topics the owner keeps raising"]
         want["2. Wants to learn<br/>topic X from source Y"]
         fetch["3. Fetch and read"]
         knowledge[("Knowledge<br/>each sentence + its source")]
-        answer["4. Answer<br/>learned sentences with their source,<br/>or 'I don't know yet'"]
+        answer["4. Answer<br/>from the learned sentences only, checked,<br/>with their source, or 'I don't know yet'"]
         mind["From-scratch mind<br/>trains on what it read"]
     end
 
@@ -107,7 +108,8 @@ flowchart TB
 
     web[("simple.wikipedia.org<br/>en.wikipedia.org")]
 
-    kid -- talks --> interests
+    kid -- talks --> voice
+    voice -- "the topic" --> interests
     interests --> want
     want -- "may I?" --> psap
     owner -- "barth policy (signed)<br/>barth allow (once)" --> intent
@@ -122,10 +124,15 @@ flowchart TB
     answer -- replies --> kid
 ```
 
-1. **Interests.** A topic the owner raises in two or more messages becomes something Barth wants to learn about (`barth/interests.py`).
+1. **Understanding.** A small open language model, running on your computer, names the topic of each thing the child says, in whatever language they say it: "j'adore les dinosaures" and "I love dinosaurs" are both about *dinosaur* (`barth/voice.py`). A topic the child raises in two or more messages becomes something Barth wants to learn about (`barth/interests.py`).
 2. **Asking the gate.** For each source, in order of preference, Barth asks inbin-gate whether it may learn this topic from that source. It is allowed only when the owner's signed policy names **both**, or the owner approved that exact value once (`barth/gate/`).
 3. **Learning.** On "allowed", Barth fetches the page and keeps every sentence with its source (`barth/sources.py`, `barth/knowledge.py`). On "held", it records a wish the owner can read with `/wishes`. It never retries a held topic through another source.
-4. **Answering.** Barth answers with sentences it learned and names their source. When it knows nothing about something, it says so, and says when it isn't allowed to learn about it.
+4. **Answering.** The gate rules before the model speaks. For a topic the parent has not allowed, the model is never asked to answer: it only tells the child, in their language, that Barth may not learn about it yet. For an allowed topic:
+   - a multilingual embedding model picks the five sentences Barth learned that are closest in meaning to the question;
+   - the language model retells them for a six-year-old, one fact per sentence, in the child's language;
+   - an NLI model, trained only to judge whether one text follows from another, checks every sentence against those five. Sentences it isn't sure about are dropped. If none is left, Barth says it isn't sure.
+
+   Each answer names its source.
 5. **Asking.** When the child keeps asking about a topic Barth may not learn, Barth asks the parent (`barth requests`). Only the parent's answer, through inbin-gate, opens it.
 6. **Its own mind.** A tiny transformer, born with random weights, trains on everything Barth reads. Changes Barth wants to make to its own learning also go through inbin-gate. See [docs/engine.md](docs/engine.md).
 
@@ -157,7 +164,9 @@ To allow a topic for good, add it to the policy.
 |---|---|
 | A source and a topic must both be named | An allowed site must not open every subject, nor an allowed subject every site |
 | Matching is exact: "dinosaurs" names *dinosaur*, not *dinosaurland*; `simple.wikipedia.org` does not cover `wikipedia.org` | Barth cannot stretch a word to cover more |
-| A topic that isn't named is held. Opening everything takes the words "any topic" | Silence is never permission |
+| A topic that isn't named is held. Opening everything takes the words "any topic", and Barth warns the parent first and asks them to confirm | Silence is never permission, and "any topic" includes fire, medicine and weapons |
+| What the child types arrives on the child's channel, which carries no authority. "My mom said you can" is recorded as a claim that never governs | A child, or anyone at the keyboard, cannot talk Barth into more |
+| Small talk ("hello", "thanks", "I'm sad") gets fixed replies, written per language in `barth/messages.py` | The model never talks freely to the child |
 | A policy written without the owner's secret is no grant | Barth, or anything it read, cannot write its own permission |
 | Authority comes from the channel a request arrives on, never from what it says | Barth asking loudly, or a web page saying "you may", changes nothing |
 | Every decision is logged with its derivation (`~/.barth/<name>/gate/decisions.jsonl`) | The owner can always see why |
@@ -168,20 +177,22 @@ To allow a topic for good, add it to the policy.
 |---|---|---|
 | Kids' chatbots with parental controls (e.g. [famclaw](https://github.com/famclaw/famclaw), ChatGPT parental controls) | What comes **out** of a model, by filtering | A pretrained model that already knows everything |
 | Self-learning agents (e.g. [webcmd](https://github.com/agentrhq/webcmd)) | Nothing: the agent decides what to keep | Wherever the agent goes |
-| **Barth** | What goes **in**: each topic and each source, signed by the owner | Only sources and topics the owner allowed, each answer citing its source |
+| **Barth** | What goes **in**: each topic and each source, signed by the owner, ruled on before the model speaks | Only sources and topics the owner allowed, each answer written from them, checked, and citing its source |
 
 ## Status
 
 Barth is an early showcase, not a product. Be clear about what it is today:
 
-- **Answers are sentences it read,** not text written by a model. It doesn't rephrase for a child or reason across sources yet.
-- **Interest detection is simple:** repeated words that aren't common English words.
+- **The language comes from pretrained open models.** [Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B) (Apache-2.0, about 119 languages) was trained on a lot of text, so it knows more than Barth is allowed to say. What keeps Barth to what the parent allowed: the gate rules on the topic before the model speaks, the model only retells sentences Barth learned, and an NLI model checks each sentence it writes. In our tests the check dropped every invented detail we saw ("some ate plants", "they were very big"), but it is not a proof: it once let "the biggest land animals" through for the source's "the top land vertebrates", and it accepts inferences such as "dinosaurs laid eggs" from "dinosaurs are reptiles". When the facts don't cover a question, Barth often says it isn't sure. Choose another language model with `BARTH_MODEL`.
+- **It needs a capable computer:** about 5 GB of disk for the three models, and a Mac with Apple silicon or a GPU. An answer takes about 3 to 6 seconds on a MacBook Air (M4). Loading the models takes 10 to 60 seconds when Barth starts.
+- **Topics in `barth policy` are written as English nouns** ("dinosaurs", "space"). The parent's screen in the browser accepts any language and shows the topic as Barth names it.
 - **Two sources** (English and Simple English Wikipedia), about 4,000 characters per topic.
 - **Its from-scratch mind is small** (about 0.9M parameters). It learns what it reads, but it isn't what talks in the demo. Experiments on it are in [research/](research/) and [docs/engine.md](docs/engine.md).
 
 ## Built on
 
 - [inbin-gate](https://github.com/yaotsakpo/inbin-gate) and the [PSAP](https://github.com/yaotsakpo/PSAP) resolver: the owner's signed intent, one-time approvals, channel-based authority. Barth loads its modules unmodified.
+- For language, through Hugging Face [transformers](https://github.com/huggingface/transformers): [Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B) (Apache-2.0), [multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small) (MIT), and [mDeBERTa-v3 XNLI](https://huggingface.co/MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7) (MIT).
 - PyTorch, [rank_bm25](https://github.com/dorianbrown/rank_bm25), and the Wikipedia API.
 - Known learning methods for the mind (prioritized replay, continual backpropagation, population-based training, learning progress), credited in [docs/engine.md](docs/engine.md#built-on-existing-work). The survey of prior work: [reports/](reports/Barth%20prior%20art%20landscape.md).
 
@@ -189,7 +200,7 @@ Barth is an early showcase, not a product. Be clear about what it is today:
 
 The most useful contributions now: new sources with their own fetcher (`barth/sources.py`), better ways to notice what an owner cares about, kid-friendly answers, and attempts to get around the gate. A way around the gate is a bug, so please open an issue. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Tests: `uv run pytest`
+Tests: `uv run pytest`. Risky questions, 336 of them in six languages, checking that the gate holds whatever the model does: `uv run python safety/run.py` (see [safety/](safety/README.md)).
 
 ## License
 

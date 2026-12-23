@@ -8,6 +8,7 @@ dependencies = [
     "torch>=2.3",
     "numpy",
     "rank-bm25>=0.2.2",
+    "transformers>=4.51",
 ]
 
 [project.scripts]

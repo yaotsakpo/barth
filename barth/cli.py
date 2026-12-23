@@ -187,16 +187,15 @@ def _serve(a) -> None:
 
 
 def _requests(a) -> None:
-    from .interests import _base
     b = Barth.load(a.name)
     if a.decline:
-        r = b.decline(_base(a.decline.lower()))
+        r = b.decline(_topic(a.decline))
         print(f"  declined: {b.name} will not learn about {a.decline}, and will tell the child." if r
               else f"  {b.name} has no open request about {a.decline}.")
         b.save()
     elif a.allow:
         _allow(argparse.Namespace(name=a.name, source=None, topic=a.allow))
-        topic = _base(a.allow.lower())
+        topic = _topic(a.allow)
         if not b.authority.may_learn(None, topic)["allowed"]:
             print("  (inbin-gate did not take it; nothing changed.)")
             return
@@ -229,9 +228,22 @@ def _policy(a) -> None:
     d = check()
     if not (home() / a.name / "life.json").exists():
         raise FileNotFoundError(f"No Barth named {a.name}.")
-    args = ["--clear"] if a.clear else ([" ".join(a.statement), "--for", a.duration] if a.statement else [])
+    text = " ".join(a.statement)
+    if "any topic" in text.lower() and not a.clear and not a.yes:
+        from .web.server import ANY_TOPIC_WARNING
+        print(f"  {ANY_TOPIC_WARNING}")
+        if input("  Allow any topic anyway? Type yes: ").strip().lower() != "yes":
+            print("  Not signed. Nothing changed.")
+            return
+    args = ["--clear"] if a.clear else ([text, "--for", a.duration] if a.statement else [])
     env = dict(os.environ, INBIN_GATE_HOME=str(home() / a.name / "gate"))
     subprocess.run(["node", str(d / "gate" / "cli.mjs"), "intent", *args], env=env, check=True)
+
+
+def _topic(text: str) -> str:
+    """The owner's word for a topic, in any language, as the name Barth's voice uses for it."""
+    from . import voice
+    return voice.get().understand(text)["topic"] or text.strip().lower()
 
 
 def _allow(a) -> None:
@@ -240,14 +252,13 @@ def _allow(a) -> None:
     d = check()
     if not (home() / a.name / "life.json").exists():
         raise FileNotFoundError(f"No Barth named {a.name}.")
-    from .interests import _base
     if not a.source and not a.topic:
         raise ValueError("say what to allow: a source (en.wikipedia.org) and/or --topic volcanoes")
     env = dict(os.environ, INBIN_GATE_HOME=str(home() / a.name / "gate"))
     core = json.dumps((d / "gate" / "core.mjs").as_uri())
     sys.stdout.flush()  # inbin-gate's node process writes to the same terminal
     for action, value, what in (("learn_from", a.source, "learn from"),
-                                ("learn_about", a.topic and _base(a.topic.lower()), "learn about")):
+                                ("learn_about", a.topic and _topic(a.topic), "learn about")):
         if not value:
             continue
         script = (f"import {{ writeApproval }} from {core};"
@@ -309,6 +320,9 @@ def _print_decisions(b: Barth, n: int = 15) -> None:
 
 
 def talk(b: Barth) -> None:
+    print("  (loading its voice: small open language models, on this computer...)", flush=True)
+    from . import voice
+    voice.get().load()
     print(f"{b.name} is awake. ({b.life['messages']} messages heard so far; /help for commands)")
     if b.requests("open"):
         print(f"  {len(b.requests('open'))} request(s) waiting for the parent: barth requests {b.name}")
@@ -444,6 +458,7 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("statement", nargs="*", help='e.g. "learn from simple.wikipedia.org"; empty: show it')
     s.add_argument("--for", dest="duration", default="720h", help="how long it holds: 30m, 2h, 720h (default)")
     s.add_argument("--clear", action="store_true", help="withdraw it")
+    s.add_argument("--yes", action="store_true", help='allow "any topic" without being asked to confirm')
     s = sub.add_parser("allow", help="let a Barth learn from one source, or about one topic, once (owner only)")
     s.add_argument("name")
     s.add_argument("source", nargs="?", help="a site, e.g. en.wikipedia.org")
