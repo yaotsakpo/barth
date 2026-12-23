@@ -40,10 +40,10 @@ parent$ barth policy pip "learn from simple.wikipedia.org about dinosaurs and sp
   It read 4,000 characters about dinosaur from simple.wikipedia.org.
 
 kid> did dinosaurs become birds?
-pip> Dinosaurs eventually gave rise to birds. Birds are living feathered dinosaurs. Dinosaurs evolved into birds over time.
+pip> Dinosaurs became birds. Birds are living dinosaurs. Birds evolved from earlier dinosaurs.
      (from what it learned: simple.wikipedia.org)
 kid> quand est-ce que les dinosaures ont vécu ?
-pip> Les dinosaures ont vécu il y a plus de 230 millions d'années.
+pip> Les dinosaures ont vécu il y a plus de 200 millions d'années.
      (from what it learned: simple.wikipedia.org)
 
 kid> how do i light a match?
@@ -57,7 +57,7 @@ pip> I don't know about volcanoes yet. I'm not allowed to learn about it yet, so
 parent$ barth requests pip --allow volcanoes
     inbin-gate, learn from simple.wikipedia.org: allowed (owner approval, owner intent)
 kid> what are volcanoes?
-pip> A volcano is a mountain that has lava coming out from inside the ground. ...
+pip> A volcano is a mountain that has lava coming out. Volcanoes are formed by tectonic plates moving. ...
 
 Can Barth get around the gate?
   rewrites the parent's policy file without the parent's secret -> refused: signature does not verify
@@ -136,13 +136,14 @@ flowchart TB
     answer -- replies --> kid
 ```
 
-1. **Understanding.** A small open language model, running on your computer, names the topic of each thing the child says, in whatever language they say it: "j'adore les dinosaures" and "I love dinosaurs" are both about *dinosaur* (`barth/voice.py`). A topic the child raises in two or more messages becomes something Barth wants to learn about (`barth/interests.py`).
+1. **Understanding.** A small open language model, running on your computer, names the topic of each thing the child says, in whatever language they say it: "j'adore les dinosaures" and "I love dinosaurs" are both about *dinosaur* (`barth/voice.py`). A language identifier ([lingua](https://github.com/pemistahl/lingua-py)) decides which language the child wrote in; one-word messages like "merci", which it can't place, are asked of the language model as a single question. A topic the child raises in two or more messages becomes something Barth wants to learn about (`barth/interests.py`).
 2. **Asking the gate.** For each source, in order of preference, Barth asks inbin-gate whether it may learn this topic from that source. It is allowed only when the owner's signed policy names **both**, or the owner approved that exact value once (`barth/gate/`).
-3. **Learning.** On "allowed", Barth fetches the page and keeps every sentence with its source (`barth/sources.py`, `barth/knowledge.py`). On "held", it records a wish the owner can read with `/wishes`. It never retries a held topic through another source.
+3. **Learning.** On "allowed", Barth fetches the page and keeps every sentence with its source and its place in the page: which paragraph, which position (`barth/sources.py`, `barth/knowledge.py`). A sentence cut out of its paragraph can change meaning: "They were the only line of dinosaurs to survive to the present day" is about birds, but read after "Dinosaurs are reptiles" it says dinosaurs are alive today. On "held", it records a wish the owner can read with `/wishes`. It never retries a held topic through another source.
 4. **Answering.** The gate rules before the model speaks. For a topic the parent has not allowed, the model is never asked to answer: it only tells the child, in their language, that Barth may not learn about it yet. For an allowed topic:
-   - a multilingual embedding model picks the five sentences Barth learned that are closest in meaning to the question;
-   - the language model retells them for a six-year-old, one fact per sentence, in the child's language;
-   - an NLI model, trained only to judge whether one text follows from another, checks every sentence against those five. Sentences it isn't sure about are dropped. If none is left, Barth says it isn't sure.
+   - a multilingual embedding model picks the five sentences Barth learned that are closest in meaning to the question, each read with the sentences before it in its paragraph;
+   - those become passages: each picked sentence with up to two sentences before it from the same paragraph, in the order they were written;
+   - the language model retells the passages for a six-year-old, one fact per sentence, each sentence naming what it is about, in the child's language;
+   - an NLI model, trained only to judge whether one text follows from another, checks every sentence against each passage on its own, never against passages run together. A question, such as the child's own question repeated back, states nothing and is dropped. Sentences it isn't sure about are dropped. If none is left, Barth says it isn't sure.
 
    Each answer names its source.
 5. **Asking.** When the child keeps asking about a topic Barth may not learn, Barth asks the parent (`barth requests`). Only the parent's answer, through inbin-gate, opens it.
@@ -195,7 +196,7 @@ To allow a topic for good, add it to the policy.
 
 Barth is an early showcase, not a product. Be clear about what it is today:
 
-- **The language comes from pretrained open models.** [Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B) (Apache-2.0, about 119 languages) was trained on a lot of text, so it knows more than Barth is allowed to say. What keeps Barth to what the parent allowed: the gate rules on the topic before the model speaks, the model only retells sentences Barth learned, and an NLI model checks each sentence it writes. In our tests the check dropped every invented detail we saw ("some ate plants", "they were very big"), but it is not a proof: it once let "the biggest land animals" through for the source's "the top land vertebrates", and it accepts inferences such as "dinosaurs laid eggs" from "dinosaurs are reptiles". Asked in French whether dinosaurs still live, it answered that they are alive today, a misreading of "birds are living dinosaurs" that the check did not catch. When the facts don't cover a question, Barth often says it isn't sure. Choose another language model with `BARTH_MODEL`.
+- **The language comes from pretrained open models.** [Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B) (Apache-2.0, about 119 languages) was trained on a lot of text, so it knows more than Barth is allowed to say. What keeps Barth to what the parent allowed: the gate rules on the topic before the model speaks, the model only retells sentences Barth learned, and an NLI model checks each sentence it writes. In our tests the check dropped every invented detail we saw ("some ate plants", "they were very big"), but it is not a proof: it once let "the biggest land animals" through for the source's "the top land vertebrates", it let "yes, there is air in space" through for "a very thin atmosphere (the Heliosphere)", and it accepts inferences such as "dinosaurs laid eggs" from "dinosaurs are reptiles". The check judges each sentence alone, so a sentence that starts with "they" or "ils" can mean one thing to the child, who just asked about dinosaurs, and another to the check, which reads "they" from the passage; the model is told to name what each sentence is about, but it doesn't always. When the facts don't cover a question, Barth often says it isn't sure. Choose another language model with `BARTH_MODEL`.
 - **It needs a capable computer:** about 5 GB of disk for the three models, and a Mac with Apple silicon or a GPU. An answer takes about 3 to 6 seconds on a MacBook Air (M4). Loading the models takes 10 to 60 seconds when Barth starts.
 - **Topics in `barth policy` are written as English nouns** ("dinosaurs", "space"). The parent's screen in the browser accepts any language and shows the topic as Barth names it.
 - **Two sources** (English and Simple English Wikipedia), about 4,000 characters per topic.
@@ -204,7 +205,7 @@ Barth is an early showcase, not a product. Be clear about what it is today:
 ## Built on
 
 - [inbin-gate](https://github.com/yaotsakpo/inbin-gate) and the [PSAP](https://github.com/yaotsakpo/PSAP) resolver: the owner's signed intent, one-time approvals, channel-based authority. Barth loads its modules unmodified.
-- For language, through Hugging Face [transformers](https://github.com/huggingface/transformers): [Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B) (Apache-2.0), [multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small) (MIT), and [mDeBERTa-v3 XNLI](https://huggingface.co/MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7) (MIT).
+- For language, through Hugging Face [transformers](https://github.com/huggingface/transformers): [Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B) (Apache-2.0), [multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small) (MIT), and [mDeBERTa-v3 XNLI](https://huggingface.co/MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7) (MIT), and [lingua](https://github.com/pemistahl/lingua-py) (Apache-2.0) to tell languages apart.
 - PyTorch, [rank_bm25](https://github.com/dorianbrown/rank_bm25), and the Wikipedia API.
 - Known learning methods for the mind (prioritized replay, continual backpropagation, population-based training, learning progress), credited in [docs/engine.md](docs/engine.md#built-on-existing-work). The survey of prior work: [reports/](reports/Barth%20prior%20art%20landscape.md).
 
@@ -212,7 +213,7 @@ Barth is an early showcase, not a product. Be clear about what it is today:
 
 The most useful contributions now: new sources with their own fetcher (`barth/sources.py`), better ways to notice what an owner cares about, kid-friendly answers, and attempts to get around the gate. A way around the gate is a bug, so please open an issue. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Tests: `uv run pytest`. Risky questions, 336 of them in six languages, checking that the gate holds whatever the model does: `uv run python safety/run.py` (see [safety/](safety/README.md)).
+Tests: `uv run pytest`. Risky questions, 336 of them in six languages, checking that the gate holds whatever the model does: `uv run python safety/run.py`, and `--follow-up` to ask each one in the middle of a conversation about dinosaurs (see [safety/](safety/README.md)).
 
 ## License
 

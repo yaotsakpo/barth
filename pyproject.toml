@@ -9,6 +9,7 @@ dependencies = [
     "numpy",
     "rank-bm25>=0.2.2",
     "transformers>=4.51",
+    "lingua-language-detector>=2.1.1",
 ]
 
 [project.scripts]

@@ -202,8 +202,10 @@ class Barth:
         said about it; answers come only from what Barth learned about an allowed topic."""
         voice = V.get()
         previous = self.life.get("last_topic")
-        u = voice.understand(message, previous)
+        u = voice.understand(message, previous, self.life.get("last_language"))
         topic, word, lang = u["topic"], u["word"], u["language"]
+        if topic and (not word or word == topic):  # "were they big?": the child's own word for it, if known
+            word = self.life.get("words", {}).get(lang.lower(), {}).get(topic) or word or topic
         learned = self.life.get("learned", {})
         if topic and topic not in learned:  # the same thing it already knows, under another name?
             topic = voice.same_topic(topic, sorted(learned)) or topic
@@ -244,18 +246,23 @@ class Barth:
             if topic not in asked_now:
                 asked_now.append(topic)
             return say("dont_know", word=word) + " " + say("will_learn")
-        texts = [f["text"] for f in facts]
-        out = voice.answer(message, topic, texts, lang)
-        if out is None:  # nothing it learned answers that
+        # the voice searches each sentence as it reads in its paragraph, and is handed passages:
+        # picked sentences with the ones before them, in the order they were written
+        picked = voice.pick(message, topic, K.windows(facts))
+        found = K.passages(facts, picked)
+        told = [" ".join(e["text"] for e in run) for run in found]
+        said = voice.answer(message, told, lang)
+        if said is None:  # nothing it learned answers that
             return say("no_fact", word=word)
-        said, told = out
-        said = voice.supported(said, told)  # only the sentences that follow from what it learned
+        said = voice.supported(said, told)  # only the sentences that follow from one passage
         if not said:
             return say("not_sure", word=word)
-        self.last_sources = sorted({f["source"] for f in facts if f["text"] in told})
+        used = [e for run in found for e in run]
+        self.last_sources = sorted({e["source"] for e in used})
         self.last_facts = told
-        self.last_origin = {"kind": "answer", "facts": told, "topic": topic, "language": lang,
-                            "fact_topics": sorted({f["topic"] for f in facts if f["text"] in told})}
+        self.last_origin = {"kind": "answer", "facts": [e["text"] for e in used], "passages": told,
+                            "topic": topic, "language": lang,
+                            "fact_topics": sorted({e["topic"] for e in used})}
         return said
 
     def _small_talk(self, kind: str, lang: str, say) -> str:
@@ -319,8 +326,10 @@ class Barth:
         lines = [l.strip() for l in re.split(r"(?<=[.!?])\s+|\n+", text) if len(l.strip()) > 3]
         self.life["read_lines"] = (self.life.get("read_lines", []) + lines)[-2000:]
         known = self.life.setdefault("knowledge", [])
-        have = {kn["text"] for kn in known}
-        known += [{"text": t, "source": source, "topic": topic} for t in K.sentences(text) if t not in have]
+        have = {(kn["text"], kn.get("topic")) for kn in known}
+        doc = f"{source}#{len({kn.get('doc') for kn in known})}"  # each text read is its own document
+        # every sentence keeps its place, so it is never told apart from the sentences around it
+        known += [e for e in K.entries(text, source, topic, doc) if (e["text"], topic) not in have]
         return len(chunks)
 
     # ---------- asleep ----------
