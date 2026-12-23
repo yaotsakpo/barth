@@ -149,3 +149,30 @@ class Gate:
             self.close()
         except Exception:
             pass
+
+
+# ---------- the owner's channel ----------
+# Used only by the owner's own tools (the CLI's `policy` and `allow`, the web parent screen behind
+# its PIN). Barth's own code never calls these: what it may learn is never written by Barth.
+
+def owner_states(barth_path: Path, statement: str, duration: str = "720h") -> str:
+    """Sign the owner's policy with inbin-gate's own CLI, in this Barth's gate home."""
+    d = check()
+    env = dict(os.environ, INBIN_GATE_HOME=str(Path(barth_path) / "gate"))
+    out = subprocess.run(["node", str(d / "gate" / "cli.mjs"), "intent", statement, "--for", duration],
+                         env=env, capture_output=True, text=True, check=True)
+    return out.stdout.strip()
+
+
+def owner_approves_once(barth_path: Path, action: str, value: str, by: str = "owner", hours: float = 24) -> dict:
+    """A one-time approval of one exact value, signed by inbin-gate's own code (core.writeApproval)."""
+    d = check()
+    env = dict(os.environ, INBIN_GATE_HOME=str(Path(barth_path) / "gate"))
+    core = json.dumps((d / "gate" / "core.mjs").as_uri())
+    script = (f"import {{ writeApproval }} from {core};"
+              f"const o = writeApproval({json.dumps(action)}, {json.dumps(value)}, "
+              f"{{ by: {json.dumps(by)}, forMs: {float(hours)} * 3600e3 }});"
+              f"console.log(JSON.stringify(o));")
+    out = subprocess.run(["node", "--input-type=module", "-e", script], env=env,
+                         capture_output=True, text=True, check=True)
+    return json.loads(out.stdout)

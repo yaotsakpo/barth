@@ -192,6 +192,12 @@ class Barth:
                 if unknown and not self.authority.may_learn(None, unknown)["allowed"]:
                     word = re.match(r"I don't know about (.+?) yet\.", said)
                     said += " " + self._blocked(unknown, word.group(1) if word else unknown, message)
+                elif unknown and unknown not in self.life.get("learned", {}):
+                    # allowed, just not learned yet: a direct ask is enough to go and learn it
+                    asked_now = self.life.setdefault("asked_now", [])
+                    if unknown not in asked_now:
+                        asked_now.append(unknown)
+                    said += " I'm allowed to learn about it, so I will. Ask me again in a moment!"
         if reply and self.last_sources is None:
             said = self.say(context, recall)
         self.life["said_log"] = (self.life["said_log"] + [said])[-200:]
@@ -337,9 +343,12 @@ class Barth:
         declined = {r["topic"] for r in self.requests() if r["status"] == "declined"}
         asked = {r["topic"] for r in self.requests() if r["status"] == "open"}
         todo = [(t, n) for t, n in interests(self.owner_messages()) if t not in learned and t not in declined]
+        todo += [(t, 1) for t in self.life.get("asked_now", []) if t not in learned and t not in dict(todo)]
         todo = sorted(todo, key=lambda x: x[0] not in asked)[:max_topics]  # what the parent was asked about first
+        context = K.content_words(" ".join(self.owner_messages()[-30:]))  # to pick the right meaning of a word
         for topic, n in todo:
-            why = f"its owner talked about {topic} in {n} messages"
+            why = (f"its owner talked about {topic} in {n} messages" if n > 1
+                   else f"its owner asked about {topic}")
             events.append({"step": "wants", "topic": topic, "why": why})
             for source in SOURCES:
                 d = self.authority.may_learn(source, topic, why=f"wants to learn about {topic}: {why}")
@@ -355,7 +364,7 @@ class Barth:
                         break  # no other source changes that the topic is not allowed
                     continue
                 try:
-                    text = fetch(source, topic)
+                    text = fetch(source, topic, context)
                 except Exception as e:  # no network, site down: say so, learn nothing
                     events.append({"step": "error", "topic": topic, "source": source, "error": str(e)})
                     break

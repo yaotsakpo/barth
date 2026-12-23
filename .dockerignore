@@ -1,0 +1,9 @@
+.venv
+.git
+**/__pycache__
+.pytest_cache
+demo/*.mp4
+docs/img
+research_notes
+prd.txt
+chatGPT_chat.txt

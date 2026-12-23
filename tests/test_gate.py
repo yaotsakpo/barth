@@ -88,7 +88,7 @@ def test_decisions_carry_the_psap_derivation():
 def test_barth_learns_on_its_own_only_from_what_the_owner_allowed(monkeypatch):
     import barth.life as life
     fetched = []
-    monkeypatch.setattr(life, "fetch", lambda source, topic: fetched.append((source, topic)) or
+    monkeypatch.setattr(life, "fetch", lambda source, topic, *_: fetched.append((source, topic)) or
                         f"{topic.capitalize()}s lived long ago. They were reptiles.")
     b = Barth.birth("kid", seed=1)
     for m in ["i love dinosaurs", "tell me about dinosaurs", "my dinosaur is green"]:
@@ -115,7 +115,7 @@ def test_it_answers_from_what_it_learned_and_says_when_it_does_not_know(monkeypa
     page = ("Dinosaurs are a group of reptiles that lived millions of years ago. "
             "The first dinosaurs appeared about 230 million years ago. "
             "Birds evolved from small dinosaurs.")
-    monkeypatch.setattr(life, "fetch", lambda source, topic: page)
+    monkeypatch.setattr(life, "fetch", lambda source, topic, *_: page)
     b = Barth.birth("kid2", seed=1)
     for m in ["i love dinosaurs", "tell me about dinosaurs"]:
         b.hear(m)
@@ -130,7 +130,7 @@ def test_it_answers_from_what_it_learned_and_says_when_it_does_not_know(monkeypa
 
 def test_a_child_who_keeps_asking_makes_barth_ask_the_parent(monkeypatch):
     from barth import life
-    monkeypatch.setattr(life, "fetch", lambda source, topic: "Volcanoes are openings in the Earth's crust.")
+    monkeypatch.setattr(life, "fetch", lambda source, topic, *_: "Volcanoes are openings in the Earth's crust.")
     b = Barth.birth("g7", seed=1)
     owner_says(b, "learn from simple.wikipedia.org about dinosaurs")
     assert b.hear("what are volcanoes?").endswith("I'm not allowed to learn about it yet.")

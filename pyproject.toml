@@ -1,7 +1,7 @@
 [project]
 name = "barth"
 version = "0.0.1"
-description = "Don't download an AI. Raise one."
+description = "An AI that learns on its own, but only what its owner allows. Governed by inbin-gate."
 requires-python = ">=3.10,<3.14"
 license = "Apache-2.0"
 dependencies = [

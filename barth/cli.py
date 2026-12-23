@@ -172,6 +172,20 @@ def _do_requests(b: Barth) -> None:
     barth policy {b.name} "learn from <sources> about <topics> and {t}"   allow for good""")
 
 
+def _serve(a) -> None:
+    if a.sandbox:
+        import tempfile
+        from .gate import check
+        os.environ["INBIN_GATE_DIR"] = str(check())  # fetch inbin-gate once, before the home moves
+        os.environ["BARTH_HOME"] = tempfile.mkdtemp(prefix="barth-sandbox-")
+    elif not a.name:
+        raise ValueError("name the Barth to serve (barth serve pip), or use --sandbox")
+    if a.host not in ("127.0.0.1", "localhost") and not a.sandbox:
+        print("Open to your network: anyone on it can reach the child's screen. The parent's screen needs the PIN.")
+    from .web.server import serve
+    serve(a.name, a.host, a.port, a.pin, a.sandbox)
+
+
 def _requests(a) -> None:
     from .interests import _base
     b = Barth.load(a.name)
@@ -384,6 +398,8 @@ def talk(b: Barth) -> None:
                 reply = b.hear(line)
                 print(f"{b.name}> {reply}")
                 _print_sources(b)
+                if any(t not in b.life.get("learned", {}) for t in b.life.get("asked_now", [])):
+                    _do_learn(b)  # asked about something it may learn: it goes and learns it now
                 b.save()
             except (ValueError, FileNotFoundError, IsADirectoryError, PermissionError) as e:
                 print(f"  {e}")
@@ -432,6 +448,13 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("name")
     s.add_argument("source", nargs="?", help="a site, e.g. en.wikipedia.org")
     s.add_argument("--topic", help="a topic, e.g. volcanoes")
+    s = sub.add_parser("serve", help="Barth in a browser: a child's screen and a parent's screen (PIN)")
+    s.add_argument("name", nargs="?", help="the Barth to serve (created if new); omit with --sandbox")
+    s.add_argument("--pin", help="set the parent's PIN (needed the first time)")
+    s.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to open it on a tablet on your home network")
+    s.add_argument("--port", type=int, default=8000)
+    s.add_argument("--sandbox", action="store_true",
+                   help="the public try-it site: a throwaway Barth per visitor, deleted after 30 min idle")
     s = sub.add_parser("requests", help="what a Barth asked its parent to let it learn; answer them (owner only)")
     s.add_argument("name")
     s.add_argument("--allow", metavar="TOPIC", help="allow this topic once, signed by inbin-gate")
@@ -455,6 +478,9 @@ def main(argv: list[str] | None = None) -> None:
             return
         if a.cmd == "requests":
             _requests(a)
+            return
+        if a.cmd == "serve":
+            _serve(a)
             return
         if a.cmd == "list":
             names = sorted(d.name for d in home().glob("*") if (d / "life.json").exists())

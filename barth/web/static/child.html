@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Barth</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="banner hidden" id="sandbox">
+  Demo: a throwaway Barth, deleted after 30 minutes. Please don't let children use this demo.
+  <a href="/parent">Parent screen</a> (PIN <span id="pin"></span>)
+</div>
+<main class="child">
+  <div class="top">
+    <svg class="avatar" viewBox="0 0 48 48" aria-hidden="true">
+      <circle cx="24" cy="24" r="23" fill="#e3efeb"/>
+      <circle cx="17" cy="21" r="3" fill="#23222b"/><circle cx="31" cy="21" r="3" fill="#23222b"/>
+      <path d="M16 30 q8 7 16 0" stroke="#23222b" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+    </svg>
+    <div class="grow">
+      <h1 id="name">Barth</h1>
+      <p>Learns only what your parent allows</p>
+    </div>
+    <button class="icon-btn" id="speak" aria-pressed="true" title="Read answers aloud">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+    </button>
+  </div>
+
+  <section class="chat" id="chat" aria-live="polite">
+    <div class="empty" id="empty">
+      <div class="big">Hi! What do you want to talk about?</div>
+      Tap the microphone and ask me something.
+      <div class="chips">
+        <button class="chip">I love dinosaurs</button>
+        <button class="chip">Tell me about dinosaurs</button>
+        <button class="chip">What are volcanoes?</button>
+      </div>
+    </div>
+  </section>
+
+  <form class="composer" id="form" autocomplete="off">
+    <button type="button" class="mic" id="mic" title="Talk">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+    </button>
+    <input id="text" maxlength="300" placeholder="Or type here" aria-label="Message">
+    <button class="send" type="submit">Send</button>
+  </form>
+</main>
+<script src="/static/child.js"></script>
+</body>
+</html>

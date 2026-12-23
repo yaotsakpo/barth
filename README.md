@@ -66,6 +66,23 @@ uv run barth policy pip "learn from simple.wikipedia.org about dinosaurs"  # the
 uv run barth talk pip                                                      # talk to it; /learn, /wishes
 ```
 
+## In a browser
+
+Two screens: one for the child, one for the parent.
+
+- **The child's screen:** a simple chat. The child can talk instead of typing (the browser turns speech into text), and Barth reads its answers aloud. When Barth learns something on its own, it says so.
+- **The parent's screen,** behind a PIN: choose sources and topics (signed by inbin-gate when you save), answer requests with **Allow once / Always allow / Not now**, and see what Barth learned and every decision the gate made.
+
+The child's screen can never approve anything. Only the parent's screen, after the PIN, signs through inbin-gate.
+
+```bash
+uv run barth serve pip --pin 1234               # at home: http://127.0.0.1:8000 (child) and /parent
+uv run barth serve pip --host 0.0.0.0           # open it on a tablet on your home network
+uv run barth serve --sandbox                    # the try-it site: a throwaway Barth per visitor
+```
+
+Each Barth is its own: its own folder (`~/.barth/<name>/`) with its own mind, memory and knowledge, and its own gate home with its own secret, signed policy and decision log. Nothing is shared between Barths. In `--sandbox` mode every visitor gets a separate Barth with a preset policy, deleted after 30 minutes idle; it is a demo, not for real children's use. `docker build -t barth-sandbox .` builds the sandbox site.
+
 ## How it works
 
 ```mermaid

@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Barth · Parent</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="banner hidden" id="sandbox">Demo: a throwaway Barth, deleted after 30 minutes. <a href="/">Back to the child's screen</a></div>
+
+<section class="login card hidden" id="login">
+  <h2>Parent screen</h2>
+  <p class="lead">Enter your PIN. Only this screen can change what <span class="nm">Barth</span> may learn.</p>
+  <form id="loginForm">
+    <input id="pinInput" type="password" inputmode="numeric" autocomplete="off" aria-label="PIN" autofocus>
+    <button class="btn primary" type="submit">Open</button>
+  </form>
+  <p class="err" id="loginErr"></p>
+  <p class="muted hidden" id="pinHint"></p>
+</section>
+
+<main class="parent hidden" id="app">
+  <header>
+    <h1 id="title">Barth</h1>
+    <span class="grow"></span>
+    <a href="/">Child's screen</a>
+    <button class="linkish" id="logout">Lock</button>
+  </header>
+
+  <section class="card" id="requestsCard">
+    <h2>Requests</h2>
+    <p class="lead">When your child keeps asking about something <span class="nm">Barth</span> may not learn, <span class="nm">Barth</span> asks you here. A request changes nothing until you answer.</p>
+    <div id="requests"></div>
+  </section>
+
+  <section class="card">
+    <h2>What <span class="nm">Barth</span> may learn</h2>
+    <p class="lead"><span class="nm">Barth</span> learns on its own about what your child talks about, but only from these sources and about these topics. inbin-gate signs your choice and enforces it; <span class="nm">Barth</span> cannot change it.</p>
+    <form id="policyForm">
+      <div class="field">
+        <span class="label">Sources</span>
+        <div id="sources"></div>
+      </div>
+      <div class="field">
+        <span class="label">Topics</span>
+        <div class="tags" id="tags">
+          <input id="tagInput" placeholder="Add a topic, then Enter" maxlength="40">
+        </div>
+        <label class="check"><input type="checkbox" id="anyTopic">
+          <span>Any topic <small><span class="nm">Barth</span> may learn about anything your child brings up, from the sources above.</small></span></label>
+      </div>
+      <div class="field row">
+        <label for="duration" style="margin:0">Valid for</label>
+        <select id="duration"></select>
+        <span class="grow"></span>
+        <button class="btn primary" type="submit" id="save">Save and sign</button>
+      </div>
+      <p class="err" id="policyErr"></p>
+      <p class="ok" id="policyOk"></p>
+    </form>
+    <div class="signed" id="signed"></div>
+  </section>
+
+  <section class="card">
+    <h2>What <span class="nm">Barth</span> learned</h2>
+    <p class="lead">Everything <span class="nm">Barth</span> knows came from here.</p>
+    <table id="learned"></table>
+  </section>
+
+  <section class="card">
+    <h2>Decisions by inbin-gate</h2>
+    <p class="lead">Every time <span class="nm">Barth</span> wanted to learn something, and what the gate decided.</p>
+    <table id="decisions"></table>
+  </section>
+</main>
+<script src="/static/parent.js"></script>
+</body>
+</html>
