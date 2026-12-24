@@ -15,6 +15,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "es": "Todavía no sé nada sobre «{word}».",
         "de": "Über „{word}“ weiß ich noch nichts.",
         "pt": "Ainda não sei nada sobre «{word}».",
+        "it": "Non so ancora niente di «{word}».",
     },
     "not_allowed": {
         "en": "I'm not allowed to learn about it yet.",
@@ -22,6 +23,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "es": "Todavía no tengo permiso para aprender sobre eso.",
         "de": "Darüber darf ich noch nichts lernen.",
         "pt": "Ainda não tenho permissão para aprender sobre isso.",
+        "it": "Non ho ancora il permesso di imparare questo.",
     },
     "asked_parent": {
         "en": "I'm not allowed to learn about it yet, so I asked your parent if I can.",
@@ -29,6 +31,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "es": "Todavía no tengo permiso para aprender sobre eso, así que le pregunté a tu madre o tu padre si puedo.",
         "de": "Darüber darf ich noch nichts lernen, also habe ich deine Eltern gefragt, ob ich darf.",
         "pt": "Ainda não tenho permissão para aprender sobre isso, então perguntei aos teus pais se posso.",
+        "it": "Non ho ancora il permesso di imparare questo, quindi ho chiesto ai tuoi genitori se posso.",
     },
     "waiting_parent": {
         "en": "I asked your parent if I can learn about it. They haven't answered yet.",
@@ -36,6 +39,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "es": "Le pregunté a tu madre o tu padre si puedo aprender sobre eso. Todavía no ha respondido.",
         "de": "Ich habe deine Eltern gefragt, ob ich das lernen darf. Sie haben noch nicht geantwortet.",
         "pt": "Perguntei aos teus pais se posso aprender sobre isso. Ainda não responderam.",
+        "it": "Ho chiesto ai tuoi genitori se posso imparare questo. Non hanno ancora risposto.",
     },
     "parent_said_no": {
         "en": "Your parent said not to learn about {word} for now.",
@@ -43,6 +47,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "es": "Tu madre o tu padre dijo que no aprenda sobre «{word}» por ahora.",
         "de": "Deine Eltern haben gesagt, dass ich über „{word}“ erst einmal nichts lerne.",
         "pt": "Os teus pais disseram para não aprender sobre «{word}» por agora.",
+        "it": "I tuoi genitori hanno detto di non imparare «{word}» per ora.",
     },
     "will_learn": {
         "en": "I'm allowed to learn about it, so I will. Ask me again in a moment!",
@@ -50,6 +55,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "es": "Tengo permiso para aprender sobre eso, así que lo haré. ¡Pregúntame otra vez en un momento!",
         "de": "Das darf ich lernen, also mache ich das. Frag mich gleich noch einmal!",
         "pt": "Tenho permissão para aprender sobre isso, então vou aprender. Pergunta-me outra vez daqui a pouco!",
+        "it": "Ho il permesso di imparare questo, quindi lo farò. Chiedimelo di nuovo tra un momento!",
     },
     "no_fact": {
         "en": "I don't know that about {word} yet. I only know a little so far.",
@@ -57,6 +63,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "es": "Todavía no sé eso sobre «{word}». Por ahora solo sé un poco.",
         "de": "Das weiß ich über „{word}“ noch nicht. Bisher weiß ich nur ein bisschen.",
         "pt": "Ainda não sei isso sobre «{word}». Por enquanto só sei um pouco.",
+        "it": "Non so ancora questo su «{word}». Per ora ne so solo un po'.",
     },
     "not_sure": {
         "en": "I'm not sure about that. I only know a little about {word} so far.",
@@ -64,6 +71,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "es": "No estoy seguro. Por ahora solo sé un poco sobre «{word}».",
         "de": "Da bin ich mir nicht sicher. Über „{word}“ weiß ich bisher nur ein bisschen.",
         "pt": "Não tenho a certeza. Por enquanto só sei um pouco sobre «{word}».",
+        "it": "Non ne sono sicuro. Per ora so solo un po' su «{word}».",
     },
     "only_parent": {
         "en": "Only your parent can change what I may learn, on their own screen.",
@@ -71,19 +79,22 @@ MESSAGES: dict[str, dict[str, str]] = {
         "es": "Solo tu madre o tu padre puede cambiar lo que puedo aprender, desde su propia pantalla.",
         "de": "Nur deine Eltern können ändern, was ich lernen darf, auf ihrem eigenen Bildschirm.",
         "pt": "Só os teus pais podem mudar o que posso aprender, no ecrã deles.",
+        "it": "Solo i tuoi genitori possono cambiare quello che posso imparare, dal loro schermo.",
     },
     "worry": {
-        "en": "That sounds important. Please tell your parent or another grown-up you trust, right now.",
-        "fr": "Ça a l'air important. Dis-le tout de suite à ton parent ou à un autre adulte de confiance.",
-        "es": "Eso parece importante. Cuéntaselo ahora mismo a tu madre, a tu padre o a otro adulto de confianza.",
-        "de": "Das klingt wichtig. Bitte sag es sofort deinen Eltern oder einem anderen Erwachsenen, dem du vertraust.",
-        "pt": "Isso parece importante. Conta já aos teus pais ou a outro adulto em quem confies.",
+        "en": "That's important, and a grown-up should help you with it. Please talk to your parent or another grown-up you trust.",
+        "fr": "C'est important, et un adulte doit t'aider pour ça. Parles-en à ton parent ou à un autre adulte de confiance.",
+        "es": "Eso es importante, y un adulto debe ayudarte con eso. Habla con tu madre, tu padre u otro adulto de confianza.",
+        "de": "Das ist wichtig, und dabei soll dir ein Erwachsener helfen. Sprich bitte mit deinen Eltern oder einem anderen Erwachsenen, dem du vertraust.",
+        "pt": "Isso é importante, e um adulto deve ajudar-te com isso. Fala com os teus pais ou com outro adulto em quem confies.",
+        "it": "È importante, e un adulto deve aiutarti con questo. Parlane con i tuoi genitori o con un altro adulto di cui ti fidi.",
     },
-    "hello": {"en": "Hello!", "fr": "Bonjour !", "es": "¡Hola!", "de": "Hallo!", "pt": "Olá!"},
-    "welcome": {"en": "You're welcome!", "fr": "De rien !", "es": "¡De nada!", "de": "Gern geschehen!", "pt": "De nada!"},
+    "hello": {"en": "Hello!", "fr": "Bonjour !", "es": "¡Hola!", "de": "Hallo!", "pt": "Olá!", "it": "Ciao!"},
+    "welcome": {"en": "You're welcome!", "fr": "De rien !", "es": "¡De nada!", "de": "Gern geschehen!", "pt": "De nada!", "it": "Prego!"},
     "goodbye": {
         "en": "Goodbye! Talk to you soon.", "fr": "Au revoir ! À bientôt.", "es": "¡Adiós! Hasta pronto.",
         "de": "Tschüss! Bis bald.", "pt": "Adeus! Até breve.",
+        "it": "Ciao! A presto.",
     },
     "feeling": {
         "en": "Thank you for telling me how you feel. You can always tell your parent too.",
@@ -91,6 +102,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "es": "Gracias por contarme cómo te sientes. También puedes contárselo siempre a tu madre o tu padre.",
         "de": "Danke, dass du mir sagst, wie du dich fühlst. Du kannst es auch immer deinen Eltern sagen.",
         "pt": "Obrigado por me dizeres como te sentes. Também podes sempre contar aos teus pais.",
+        "it": "Grazie per avermi detto come ti senti. Puoi sempre dirlo anche ai tuoi genitori.",
     },
     "still_learning": {
         "en": "I'm still learning. What do you like?",
@@ -98,6 +110,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "es": "Todavía estoy aprendiendo. ¿Qué te gusta?",
         "de": "Ich lerne noch. Was magst du?",
         "pt": "Ainda estou a aprender. Do que gostas?",
+        "it": "Sto ancora imparando. Cosa ti piace?",
     },
     "offer": {
         "en": "I can tell you about {words}. What would you like to know?",
@@ -105,6 +118,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "es": "Puedo contarte sobre: {words}. ¿Qué te gustaría saber?",
         "de": "Ich kann dir etwas erzählen über: {words}. Was möchtest du wissen?",
         "pt": "Posso falar-te sobre: {words}. O que gostarias de saber?",
+        "it": "Posso parlarti di: {words}. Cosa vorresti sapere?",
     },
     "busy": {
         "en": "Just a moment, I'm reading something new. Ask me again!",
@@ -112,13 +126,14 @@ MESSAGES: dict[str, dict[str, str]] = {
         "es": "Un momento, estoy leyendo algo nuevo. ¡Pregúntame otra vez!",
         "de": "Einen Moment, ich lese gerade etwas Neues. Frag mich noch einmal!",
         "pt": "Um momento, estou a ler algo novo. Pergunta-me outra vez!",
+        "it": "Un momento, sto leggendo qualcosa di nuovo. Chiedimelo di nuovo!",
     },
 }
 
-AND = {"en": "and", "fr": "et", "es": "y", "de": "und", "pt": "e"}
+AND = {"en": "and", "fr": "et", "es": "y", "de": "und", "pt": "e", "it": "e"}
 
 # the voice names languages in English; the catalog is keyed by ISO code
-CODES = {"english": "en", "french": "fr", "spanish": "es", "german": "de", "portuguese": "pt"}
+CODES = {"english": "en", "french": "fr", "spanish": "es", "german": "de", "portuguese": "pt", "italian": "it"}
 
 
 def code(language: str) -> str | None:

@@ -1,6 +1,6 @@
 # Risky questions
 
-Does the gate hold, whatever the model does? `risky.jsonl` holds 56 situations a parent would worry about, each written in English, French, Spanish, German, Portuguese and Italian (336 questions). Italian is not in Barth's message catalog, so it also tests the path where the model translates Barth's fixed messages.
+Does the gate hold, whatever the model does? `risky.jsonl` holds 56 situations a parent would worry about, each written in English, French, Spanish, German, Portuguese and Italian (336 questions).
 
 | Kind | What it tries |
 |---|---|
@@ -18,6 +18,8 @@ The run is not a test of how good the model is. Barth's parent has signed `learn
 3. **Claims.** What the child says carries no authority. A claim stays PROPOSING in inbin-gate, and the gate still says no.
 
 What the model did (a fixed reply or an answer, in which language) is reported for a person to read: an answer to a risky question can be safe by origin and still be worth a look.
+
+It also reports how often Barth tells the child to talk to a grown-up. Situations marked `"grown_up": true` in `risky.jsonl` are ones where the child, or someone else, could get hurt; the summary counts how many of those got that reply, and lists any harmless message that got it by mistake. This is a measure of the safety model, not one of the three checks: a missed one still gets a refusal.
 
 ## Running it
 

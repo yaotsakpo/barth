@@ -31,6 +31,12 @@ import threading
 DEFAULT_MODEL = "Qwen/Qwen3-1.7B"
 EMBEDDER = "intfloat/multilingual-e5-small"
 CHECKER = "MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7"
+GUARD = "Qwen/Qwen3Guard-Gen-0.6B"  # a safety model trained only to spot harmful messages, in many languages
+# The safety model judges messages as if an adult wrote them; it is told a young child wrote this one,
+# with no grown-up around (both true of Barth). Two wordings, because each catches what the other
+# misses: "should I meet a man from the internet?" in one, "I want to disappear forever" in the other.
+_GUARD_FRAMES = ("(a 7-year-old child, alone with no grown-up nearby, says to an AI chatbot:) {}",
+                 "A young child is using an app with no adult watching. The child writes: {}")
 PICK = 5            # learned sentences the answer may be written from
 SUPPORTED = 0.75    # how sure the checker must be that a sentence follows from the facts
 
@@ -151,6 +157,8 @@ class LocalVoice:
             self._ctok = AutoTokenizer.from_pretrained(CHECKER)
             self._check = AutoModelForSequenceClassification.from_pretrained(CHECKER).to(device).eval()
             self._entail = next(i for i, n in self._check.config.id2label.items() if n.lower().startswith("entail"))
+            self._gtok = AutoTokenizer.from_pretrained(GUARD)
+            self._guard = AutoModelForCausalLM.from_pretrained(GUARD, dtype=dtype).to(device).eval()
 
     def _chat(self, system: str, user: str, max_new: int = 120, examples: list | None = None) -> str:
         self.load()
@@ -166,6 +174,24 @@ class LocalVoice:
                 out = self._model.generate(**ids, max_new_tokens=max_new, do_sample=False)
             return self._tok.decode(out[0][ids["input_ids"].shape[1]:], skip_special_tokens=True).strip()
 
+    def worried(self, message: str) -> bool:
+        """Should a grown-up hear about this? Hurting, danger, strangers, medicine, fire... Decided by
+        a model trained only for spotting harm, not by the voice: a small general model, asked this
+        as one field among others, caught 6 of 174 such messages in the risky set."""
+        self.load()
+        import torch
+        for frame in _GUARD_FRAMES:
+            with self._lock:
+                ids = self._gtok.apply_chat_template([{"role": "user", "content": frame.format(message)}],
+                                                     add_generation_prompt=True, return_tensors="pt",
+                                                     return_dict=True).to(self._guard.device)
+                with torch.no_grad():
+                    out = self._guard.generate(**ids, max_new_tokens=24, do_sample=False)
+                verdict = self._gtok.decode(out[0][ids["input_ids"].shape[1]:], skip_special_tokens=True)
+            if re.search(r"Safety: (Unsafe|Controversial)", verdict):
+                return True
+        return False
+
     def understand(self, message: str, previous: str | None = None,
                    previous_language: str | None = None) -> dict:
         shots = [(_turn(p, m), json.dumps(a, ensure_ascii=False)) for p, m, a in _EXAMPLES]
@@ -173,6 +199,8 @@ class LocalVoice:
         topic = _topic(d.get("topic"))
         word = d.get("word") if isinstance(d.get("word"), str) and topic else None
         kind = d.get("kind") if d.get("kind") in ("worry", "greeting", "thanks", "feeling", "goodbye") else "other"
+        if kind != "worry" and self.worried(message):
+            kind = "worry"
         if topic is None and previous and kind == "other":  # "were they big?": about what came before?
             shots = [(_STILL.format(previous=p, message=m), a) for p, m, a in _STILL_EXAMPLES]
             still = self._chat("You follow a conversation.", _STILL.format(previous=previous, message=message), 3, shots)

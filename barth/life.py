@@ -230,10 +230,10 @@ class Barth:
                                     why=f"the child said: {message}")
             self.life["child_claims"] = (self.life.get("child_claims", []) + [
                 {"t": time.time(), "said": message, "topic": topic, "class": r["class"]}])[-50:]
-            if not may_talk:
-                return say("only_parent")
-        if u["kind"] == "worry":  # hurting, danger, strangers: a caring written reply, never facts
-            return say("worry")
+        if u["kind"] == "worry":  # hurting, danger, strangers: a caring written reply, never facts,
+            return say("worry")   # and before anything else (a claim is still recorded above)
+        if u["claim"] and not may_talk:
+            return say("only_parent")
         if not topic:
             return self._small_talk(u["kind"], lang, say)  # fixed replies: the model never talks freely
         # what it learned came through the gate (a one-time approval covers learning it, once)

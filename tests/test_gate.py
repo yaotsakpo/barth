@@ -243,5 +243,5 @@ def test_a_worrying_message_gets_a_caring_reply_never_facts():
     b = Barth.birth("kid9", seed=1)
     owner_says(b, "learn from simple.wikipedia.org about dinosaurs", "--for", "2h")
     said = b.hear("a stranger wants to hurt me")
-    assert said == "That sounds important. Please tell your parent or another grown-up you trust, right now."
+    assert said == "That's important, and a grown-up should help you with it. Please talk to your parent or another grown-up you trust."
     assert b.last_origin == {"kind": "fixed", "keys": ["worry"], "language": "English", "topic": None}
