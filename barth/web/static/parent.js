@@ -42,6 +42,7 @@ function renderTags() {
 
 function render(s) {
   state = s;
+  if (document.activeElement?.id !== "langInput") $("langInput").value = (s.languages || []).join(", ");
   $("title").textContent = s.name;
   document.querySelectorAll(".nm").forEach((n) => { n.textContent = s.name; });
   document.title = `${s.name} · Parent`;
@@ -159,6 +160,13 @@ $("loginForm").addEventListener("submit", async (e) => {
 $("logout").addEventListener("click", async () => {
   await api("/api/parent/logout", {});
   showLogin();
+});
+
+$("langForm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  $("langErr").textContent = "";
+  const languages = $("langInput").value.split(",").map((l) => l.trim()).filter(Boolean);
+  try { render(await api("/api/parent/languages", { languages })); } catch (e) { $("langErr").textContent = e.message; }
 });
 
 async function load() {

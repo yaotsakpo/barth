@@ -153,6 +153,7 @@ class Family:
                 "invalid": intent.get("invalid"),
                 "sources": list(SOURCES),
                 "durations": list(DURATIONS),
+                "languages": self.b.life.get("languages") or [],
                 "requests": [r for r in self.b.requests() if r["status"] == "open"],
                 "answered": [r for r in self.b.requests() if r["status"] != "open"][-10:],
                 "learned": [{"topic": t, **v} for t, v in self.b.life.get("learned", {}).items()],
@@ -182,6 +183,12 @@ class Family:
             web["policy"] = policy
             self.web_file.write_text(json.dumps(web, indent=1))
         self.learn_in_background(force=True)
+        return self.parent_state()
+
+    def set_languages(self, languages: list) -> dict:
+        with self.lock:
+            self.b.set_languages([str(l) for l in languages])
+            self.b.save()
         return self.parent_state()
 
     def answer(self, topic: str, action: str) -> dict:
@@ -377,6 +384,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(f.set_policy(list(d.get("sources", [])), list(d.get("topics", [])),
                                            bool(d.get("any_topic")), str(d.get("duration", "30 days")),
                                            bool(d.get("confirm_any_topic"))))
+        if path == "/api/parent/languages" and method == "POST":
+            try:
+                return self._json(f.set_languages(list(self._body().get("languages", []))))
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
         if path == "/api/parent/request" and method == "POST":
             d = self._body()
             return self._json(f.answer(str(d.get("topic", "")), str(d.get("action", ""))))

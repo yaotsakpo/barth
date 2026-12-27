@@ -202,10 +202,8 @@ class Barth:
         said about it; answers come only from what Barth learned about an allowed topic."""
         voice = V.get()
         previous = self.life.get("last_topic")
-        u = voice.understand(message, previous, self.life.get("last_language"))
-        topic, word, lang = u["topic"], u["word"], u["language"]
-        if topic and (not word or word == topic):  # "were they big?": the child's own word for it, if known
-            word = self.life.get("words", {}).get(lang.lower(), {}).get(topic) or word or topic
+        u = voice.understand(message, previous, self.life.get("last_language"), self.life.get("languages"))
+        topic, lang = u["topic"], u["language"]
         learned = self.life.get("learned", {})
         if topic and topic not in learned:  # the same thing it already knows, under another name?
             topic = voice.same_topic(topic, sorted(learned)) or topic
@@ -213,8 +211,12 @@ class Barth:
         self.life["last_language"] = lang
         if topic:
             self.life["last_topic"] = topic
-            # the child's own word for each topic, per language: Barth names topics the way the child does
-            self.life.setdefault("words", {}).setdefault(lang.lower(), {})[topic] = word
+            # the child's own word for each topic, per language: Barth names topics the way the
+            # child does. Topic names are English; the same English word is the child's own only in English
+            said_word = u["word"] if u["word"] and (u["word"] != u["topic"] or V.iso(lang) == "en") else None
+            if said_word:
+                self.life.setdefault("words", {}).setdefault(lang.lower(), {})[topic] = said_word
+        word = self.topic_name(topic, lang) if topic else None
         keys: list[str] = []
         self.last_origin = {"kind": "fixed", "keys": keys, "language": lang, "topic": topic}
 
@@ -251,7 +253,8 @@ class Barth:
         picked = voice.pick(message, topic, K.windows(facts))
         found = K.passages(facts, picked)
         told = [" ".join(e["text"] for e in run) for run in found]
-        said = voice.answer(message, told, lang)
+        name = self.topic_name(topic, lang)
+        said = voice.answer(message, told, lang, name if name != topic else None, topic)
         if said is None:  # nothing it learned answers that
             return say("no_fact", word=word)
         said = voice.supported(said, told)  # only the sentences that follow from one passage
@@ -265,9 +268,27 @@ class Barth:
                             "fact_topics": sorted({e["topic"] for e in used})}
         return said
 
+    def topic_name(self, topic: str, language: str) -> str:
+        """What to call a topic when talking to the child in this language: the child's own word
+        for it, if they used one; else the title people gave the page Barth read about it, on
+        Wikipedia in that language; else the topic's own name. Never a word a model guessed."""
+        own = self.life.get("words", {}).get(language.lower(), {}).get(topic)
+        titles = self.life.get("learned", {}).get(topic, {}).get("names", {})
+        return own or titles.get(V.iso(language) or "") or topic
+
+    def set_languages(self, languages: list[str]) -> list[str]:
+        """The languages the child speaks, as the owner said (owner tools only: the CLI and the
+        parent's screen). Barth then only chooses among these when it reads the child's language.
+        An empty list: any language."""
+        names = [l.strip().title() for l in languages if l.strip()]
+        unknown = [l for l in names if V.language_of(l) is None]
+        if unknown:
+            raise ValueError(f"not a language name: {', '.join(unknown)} (say it in English, e.g. Portuguese)")
+        self.life["languages"] = list(dict.fromkeys(names))
+        return self.life["languages"]
+
     def _small_talk(self, kind: str, lang: str, say) -> str:
-        words = self.life.get("words", {}).get(lang.lower(), {})
-        known = [words.get(t, t) for t in sorted(self.life.get("learned", {}))]
+        known = [self.topic_name(t, lang) for t in sorted(self.life.get("learned", {}))]
         if kind in ("goodbye", "feeling"):
             return say(kind)
         first = {"greeting": "hello", "thanks": "welcome"}.get(kind)
@@ -450,7 +471,8 @@ class Barth:
                     break
                 self.read(text, source=source, topic=topic)
                 fetched += 1
-                learned[topic] = {"source": source, "chars": len(text), "t": time.time()}
+                learned[topic] = {"source": source, "chars": len(text), "t": time.time(),
+                                  "names": dict(getattr(text, "names", {}))}  # its title in other languages
                 for r in self.requests():
                     if r["topic"] == topic and r["status"] == "open":
                         r.update(status="granted", decided=time.time())

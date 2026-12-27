@@ -459,6 +459,9 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--for", dest="duration", default="720h", help="how long it holds: 30m, 2h, 720h (default)")
     s.add_argument("--clear", action="store_true", help="withdraw it")
     s.add_argument("--yes", action="store_true", help='allow "any topic" without being asked to confirm')
+    s = sub.add_parser("languages", help="say which languages your child speaks (owner only)")
+    s.add_argument("name")
+    s.add_argument("languages", nargs="*", help='in English, e.g. English Portuguese; empty: show them; "any": any language')
     s = sub.add_parser("allow", help="let a Barth learn from one source, or about one topic, once (owner only)")
     s.add_argument("name")
     s.add_argument("source", nargs="?", help="a site, e.g. en.wikipedia.org")
@@ -490,6 +493,14 @@ def main(argv: list[str] | None = None) -> None:
             return
         if a.cmd == "allow":
             _allow(a)
+            return
+        if a.cmd == "languages":
+            b = Barth.load(a.name)
+            if a.languages:
+                b.set_languages([] if [l.lower() for l in a.languages] == ["any"] else a.languages)
+                b.save()
+            now = b.life.get("languages") or []
+            print(f"  {b.name} listens for: {', '.join(now) if now else 'any language'}")
             return
         if a.cmd == "requests":
             _requests(a)

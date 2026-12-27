@@ -18,6 +18,18 @@ USER_AGENT = "barth/0.0.1 (open-source learning agent)"
 MAX_CHARS = 4000
 
 
+class Page(str):
+    """What Barth read: the text, plus the page's own title in other languages, as people wrote
+    them on Wikipedia ({"pt": "Vulcão", "it": "Vulcano"}). Barth names a topic with these when
+    the child has not yet given their own word for it."""
+    names: dict[str, str]
+
+    def __new__(cls, text: str, names: dict[str, str] | None = None):
+        page = super().__new__(cls, text)
+        page.names = names or {}
+        return page
+
+
 def _api(host: str, **params) -> dict:
     q = urllib.parse.urlencode({"format": "json", **params})
     req = urllib.request.Request(f"https://{host}/w/api.php?{q}", headers={"User-Agent": USER_AGENT})
@@ -31,12 +43,16 @@ def _api(host: str, **params) -> dict:
             time.sleep(min(float(e.headers.get("Retry-After") or 5), 30))  # Wikipedia asks us to slow down
 
 
-def _page(host: str, title: str) -> tuple[str, bool]:
-    """A page's plain text, and whether it is a disambiguation page (a list of meanings)."""
-    d = _api(host, action="query", prop="extracts|pageprops", ppprop="disambiguation",
-             explaintext=1, redirects=1, titles=title)
+def _page(host: str, title: str) -> tuple[str, bool, dict[str, str]]:
+    """A page's plain text, whether it is a disambiguation page (a list of meanings), and its
+    title in other languages (the links to the same article in other Wikipedias), all in
+    the one request."""
+    d = _api(host, action="query", prop="extracts|pageprops|langlinks", ppprop="disambiguation",
+             explaintext=1, redirects=1, lllimit="max", titles=title)
     page = next(iter(d["query"]["pages"].values()))
-    return page.get("extract", "") or "", "pageprops" in page
+    # "Spazio (astronomia)": the part in brackets tells encyclopedia pages apart; a child does not say it
+    names = {l["lang"]: re.sub(r"\s*\(.*\)$", "", l["*"]).strip() for l in page.get("langlinks", [])}
+    return page.get("extract", "") or "", "pageprops" in page, {k: v for k, v in names.items() if v}
 
 
 def _meaning(topic: str, listing: str, context: set[str]) -> str | None:
@@ -55,14 +71,14 @@ def _meaning(topic: str, listing: str, context: set[str]) -> str | None:
     return best
 
 
-def _wikipedia(host: str, topic: str, context: set[str] = frozenset()) -> str:
-    text, ambiguous = _page(host, topic)
-    if ambiguous:
+def _wikipedia(host: str, topic: str, context: set[str] = frozenset()) -> Page:
+    text, ambiguous, names = _page(host, topic)
+    if ambiguous:  # the names must be those of the page Barth actually reads
         title = _meaning(topic, text, set(context))
-        text = _page(host, title)[0] if title else ""
+        text, _, names = _page(host, title) if title else ("", False, {})
     text = re.split(r"\n=+ (Related pages|References|Other websites|See also) =+", text)[0]
     text = re.sub(r"\n=+ [^=]+ =+\n", "\n", text)
-    return text.strip()[:MAX_CHARS]
+    return Page(text.strip()[:MAX_CHARS], names)
 
 
 # preferred first: the bigger encyclopedia has more to read
@@ -72,7 +88,7 @@ SOURCES = {
 }
 
 
-def fetch(source: str, topic: str, context: set[str] = frozenset()) -> str:
+def fetch(source: str, topic: str, context: set[str] = frozenset()) -> Page:
     """Plain text about the topic. context: words from what the child said, to pick the right
     meaning when a word has several (Mercury the planet, not the element)."""
     return SOURCES[source](topic, context)

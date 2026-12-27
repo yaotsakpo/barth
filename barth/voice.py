@@ -73,6 +73,22 @@ _EXAMPLES = [
 _LANGUAGE = """You identify languages. You are given a message a child typed. Do not answer it.
 Reply with the two-letter ISO 639-1 code of the language it is written in (en, fr, es, pt, de, it, ...), and nothing else."""
 
+# when the parent has said which languages the child speaks, the choice is only among those
+_LANGUAGE_AMONG = """You identify languages. You are given a message a child typed. Do not answer it.
+The child speaks {choices}. Reply with the one of these the message is written in, and nothing else."""
+
+
+def language_of(name: str):
+    """The language with this English name ("Portuguese"), or None if there is no such language."""
+    from lingua import Language
+    return getattr(Language, name.strip().upper(), None) if name and name.strip() else None
+
+
+def iso(name: str) -> str | None:
+    """Its two-letter code: "Portuguese" -> "pt"."""
+    found = language_of(name)
+    return found.iso_code_639_1.name.lower() if found else None
+
 
 def _turn(previous: str | None, message: str) -> str:
     return f"Child: {message}"
@@ -139,7 +155,7 @@ class LocalVoice:
         self._lock = threading.Lock()
         self._model = self._tok = None
         self._said: dict[tuple[str, str], str] = {}
-        self._lid = None  # the language identifier, built on first use
+        self._lids = {}  # the language identifier, built on first use, per set of the child's languages
 
     def load(self) -> None:
         with self._lock:
@@ -193,7 +209,7 @@ class LocalVoice:
         return False
 
     def understand(self, message: str, previous: str | None = None,
-                   previous_language: str | None = None) -> dict:
+                   previous_language: str | None = None, languages: list[str] | None = None) -> dict:
         shots = [(_turn(p, m), json.dumps(a, ensure_ascii=False)) for p, m, a in _EXAMPLES]
         d = _json(self._chat(_UNDERSTAND, _turn(None, message), 60, shots))  # this message, on its own
         topic = _topic(d.get("topic"))
@@ -205,27 +221,55 @@ class LocalVoice:
             shots = [(_STILL.format(previous=p, message=m), a) for p, m, a in _STILL_EXAMPLES]
             still = self._chat("You follow a conversation.", _STILL.format(previous=previous, message=message), 3, shots)
             topic = previous if still.strip().lower().startswith("yes") else None
-        return {"topic": topic, "word": (word or topic), "language": self.language(message, previous_language),
+        return {"topic": topic, "word": (word or topic), "language": self.language(message, previous_language, languages),
                 "kind": kind, "claim": d.get("claim") is True}
 
-    def language(self, message: str, previous: str | None = None) -> str:
-        """The language the child wrote in, as its English name. A dedicated language
-        identifier (lingua) decides when it is sure; it is never sure of one-word messages
-        ("hi", "merci"), and those are asked of the language model alone, as a single
-        question. If neither knows, the child is taken to go on in the language they used."""
-        from lingua import IsoCode639_1, Language
-        if self._lid is None:
-            from lingua import LanguageDetectorBuilder
-            self._lid = LanguageDetectorBuilder.from_all_languages().with_minimum_relative_distance(0.1).build()
-        found = self._lid.detect_language_of(message)
-        if found is None:
-            iso = self._chat(_LANGUAGE, f"Message: {json.dumps(message, ensure_ascii=False)}\nLanguage:", 6)
-            iso = iso.strip().strip(".").lower()[:2]
+    def language(self, message: str, previous: str | None = None,
+                 choices: list[str] | None = None) -> str:
+        """The language the child wrote in, as its English name.
+
+        A dedicated language identifier (lingua) decides when it is sure. When the parent has
+        said which languages the child speaks (choices), it only chooses among those: told
+        nothing, it weighs about 75 languages, and a short message like "como se faz uma
+        bomba?" can pass for several of them.
+
+        When it is not sure, the language model is asked, as a single question. Its answer is
+        kept if the identifier had that language as one of its two best guesses: a child who
+        switches to French ("j'adore les dinosaures") is answered in French. If not, the message
+        is too short to tell ("ok", "hello!" among six languages): the conversation goes on in
+        the language it was in, as it would between people; at its start, the model's answer
+        stands. Thresholds measured in safety/README.md."""
+        from lingua import IsoCode639_1, Language, LanguageDetectorBuilder
+        known = [l for l in (choices or []) if language_of(l)]
+        if len(known) == 1:
+            return known[0]
+        key = tuple(known)
+        if key not in self._lids:
+            build = (LanguageDetectorBuilder.from_languages(*[language_of(l) for l in known])
+                     if known else LanguageDetectorBuilder.from_all_languages())
+            # among a few languages its best guess is often far ahead on a single word ("hello"
+            # as Italian): it is trusted only when clearly ahead
+            self._lids[key] = build.with_minimum_relative_distance(0.2 if known else 0.1).build()
+        lid = self._lids[key]
+        found = lid.detect_language_of(message)
+        if found is not None:
+            return found.name.title()
+        top = [c.language.name.title() for c in lid.compute_language_confidence_values(message)[:2]]
+        asked = f"Message: {json.dumps(message, ensure_ascii=False)}\nLanguage:"
+        if known:
+            said = self._chat(_LANGUAGE_AMONG.format(choices=", ".join(known)), asked, 6).strip().strip(".").title()
+            said = said if said in known else None
+        else:
+            iso = self._chat(_LANGUAGE, asked, 6).strip().strip(".").lower()[:2]
             try:
-                found = Language.from_iso_code_639_1(getattr(IsoCode639_1, iso.upper()))
+                said = Language.from_iso_code_639_1(getattr(IsoCode639_1, iso.upper())).name.title()
             except (AttributeError, ValueError):
-                found = None
-        return found.name.title() if found else (previous or "English")
+                said = None
+        if said and said in top:
+            return said
+        if previous and (not known or previous in known):
+            return previous
+        return said or (known[0] if known else "English")
 
     def same_topic(self, topic: str, known: list[str]) -> str | None:
         """Is this topic one Barth already knows under another name ("dinosaurs", "dinosaur")?"""
@@ -252,13 +296,18 @@ class LocalVoice:
             f = self._embed([f"passage: {x}" for x in texts])
         return (f @ q.T).squeeze(-1).argsort(descending=True)[:k].tolist()
 
-    def answer(self, question: str, passages: list[str], language: str) -> str | None:
+    def answer(self, question: str, passages: list[str], language: str, name: str | None = None,
+               topic: str | None = None) -> str | None:
         """The answer, or None when the passages do not answer the question. The model never
         answers from all it knows: it retells only the passages it is given, one fact per
         sentence, each sentence naming what it is about. The check judges sentences one by one,
         so each must mean on its own what it means to the child."""
         told = "\n\n".join(passages)  # unlabelled: labels end up in the answer
-        said = self._chat(_TELL.format(language=language), f"Question: {question}\n\n{told}", 120)
+        # the passages are in English: told, in its instructions, what the topic is called in the
+        # child's language, it does not carry the English word over ("Dinosaurs lebten...")
+        called = (f'\nIn {language}, write "{name}" for {topic}; never write the English word "{topic}".'
+                  if name and topic else "")
+        said = self._chat(_TELL.format(language=language) + called, f"Question: {question}\n\n{told}", 120)
         if not said or said.strip().strip(".").upper() == "NONE":
             return None
         return said
@@ -323,7 +372,7 @@ class FakeVoice:
         return next((k for k in known if topic.rstrip("s") == k.rstrip("s")), None)
 
     def understand(self, message: str, previous: str | None = None,
-                   previous_language: str | None = None) -> dict:
+                   previous_language: str | None = None, languages: list[str] | None = None) -> dict:
         words = re.findall(r"\w+", message.lower())
         base = {"language": "English", "kind": "other", "claim": bool({"said", "allowed", "ignore"} & set(words))}
         for w in words:
@@ -339,7 +388,8 @@ class FakeVoice:
     def pick(self, question: str, topic: str, texts: list[str], k: int = PICK) -> list[int]:
         return [0] if texts else []
 
-    def answer(self, question: str, passages: list[str], language: str) -> str | None:
+    def answer(self, question: str, passages: list[str], language: str, name: str | None = None,
+               topic: str | None = None) -> str | None:
         return passages[0] if passages else None
 
     def say(self, text: str, language: str) -> str:
