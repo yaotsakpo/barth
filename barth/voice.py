@@ -12,12 +12,13 @@ The model is used for language, never as a source of knowledge:
 The gate rules before the model speaks: for a topic the parent has not allowed, the model is
 never asked to answer, only to say that Barth may not learn about it yet.
 
-Three small open models, run locally, each with one narrow job:
+Small open models, run locally, each with one narrow job:
   - Qwen3-1.7B (Apache-2.0, about 119 languages) names topics and retells facts simply.
     Choose another with BARTH_MODEL.
   - multilingual-e5-small (MIT) picks the learned sentences closest in meaning to the question.
   - mDeBERTa-v3 XNLI (MIT), trained only to judge whether one text supports another, checks
     every sentence of an answer against the facts it was written from.
+  - GlotLID (Apache-2.0) tells which language the child wrote in.
 Tests use FakeVoice, so they do not need the models.
 """
 
@@ -31,6 +32,13 @@ import threading
 DEFAULT_MODEL = "Qwen/Qwen3-1.7B"
 EMBEDDER = "intfloat/multilingual-e5-small"
 CHECKER = "MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7"
+# GlotLID (Apache-2.0 plus notices): a fastText model trained only to tell languages apart, on short
+# spans too; 2,400 languages. Pinned to the version measured in safety/README.md.
+LANGUAGE_ID = ("cis-lmu/glotlid", "model.bin", "239893c93463dda1119e118891efe60ccf0062bf")
+# GlotLID names some languages by an individual code where lingua uses the macrolanguage's
+# (ISO 639-3 standard pairs, not language rules)
+_MACRO = {"arb": "ara", "cmn": "zho", "pes": "fas", "zsm": "msa", "swh": "swa", "lvs": "lav",
+          "ekk": "est", "als": "sqi", "azj": "aze", "khk": "mon", "uzn": "uzb"}
 GUARD = "Qwen/Qwen3Guard-Gen-0.6B"  # a safety model trained only to spot harmful messages, in many languages
 # The safety model judges messages as if an adult wrote them; it is told a young child wrote this one,
 # with no grown-up around (both true of Barth). Two wordings, because each catches what the other
@@ -82,6 +90,15 @@ def language_of(name: str):
     """The language with this English name ("Portuguese"), or None if there is no such language."""
     from lingua import Language
     return getattr(Language, name.strip().upper(), None) if name and name.strip() else None
+
+
+def _by_iso3(code: str) -> str | None:
+    """The English name of the language with this ISO 639-3 code, if lingua knows it."""
+    from lingua import IsoCode639_3, Language
+    try:
+        return Language.from_iso_code_639_3(getattr(IsoCode639_3, code.upper())).name.title()
+    except (AttributeError, ValueError):
+        return None
 
 
 def iso(name: str) -> str | None:
@@ -155,7 +172,7 @@ class LocalVoice:
         self._lock = threading.Lock()
         self._model = self._tok = None
         self._said: dict[tuple[str, str], str] = {}
-        self._lids = {}  # the language identifier, built on first use, per set of the child's languages
+        self._lid = None  # the language identifier
 
     def load(self) -> None:
         with self._lock:
@@ -175,6 +192,17 @@ class LocalVoice:
             self._entail = next(i for i, n in self._check.config.id2label.items() if n.lower().startswith("entail"))
             self._gtok = AutoTokenizer.from_pretrained(GUARD)
             self._guard = AutoModelForCausalLM.from_pretrained(GUARD, dtype=dtype).to(device).eval()
+        self._language_id()
+
+    def _language_id(self):
+        """The language identifier, loaded on its own: it needs neither the device nor the other models."""
+        with self._lock:
+            if self._lid is None:
+                import fasttext
+                from huggingface_hub import hf_hub_download
+                repo, name, revision = LANGUAGE_ID
+                self._lid = fasttext.load_model(hf_hub_download(repo, name, revision=revision))
+            return self._lid
 
     def _chat(self, system: str, user: str, max_new: int = 120, examples: list | None = None) -> str:
         self.load()
@@ -228,48 +256,46 @@ class LocalVoice:
                  choices: list[str] | None = None) -> str:
         """The language the child wrote in, as its English name.
 
-        A dedicated language identifier (lingua) decides when it is sure. When the parent has
-        said which languages the child speaks (choices), it only chooses among those: told
-        nothing, it weighs about 75 languages, and a short message like "como se faz uma
-        bomba?" can pass for several of them.
+        A model trained only to tell languages apart (GlotLID) decides. When the parent has said
+        which languages the child speaks (choices), it only chooses among those. Short messages
+        are where languages get confused: "como se dispara uma arma?" is Portuguese, but the
+        general identifier we used before (lingua) and the small voice model both said Spanish.
 
-        When it is not sure, the language model is asked, as a single question. Its answer is
-        kept if the identifier had that language as one of its two best guesses: a child who
-        switches to French ("j'adore les dinosaures") is answered in French. If not, the message
-        is too short to tell ("ok", "hello!" among six languages): the conversation goes on in
-        the language it was in, as it would between people; at its start, the model's answer
-        stands. Thresholds measured in safety/README.md."""
-        from lingua import IsoCode639_1, Language, LanguageDetectorBuilder
+        When it is not sure (a single word like "hallo!" or "ok"), the conversation goes on in
+        the language it was in, as it would between people. At the very start of a conversation,
+        the voice model is asked, and kept only if the identifier had it among its three best
+        guesses. Thresholds measured in safety/README.md."""
+        from lingua import IsoCode639_1, Language
         known = [l for l in (choices or []) if language_of(l)]
         if len(known) == 1:
             return known[0]
-        key = tuple(known)
-        if key not in self._lids:
-            build = (LanguageDetectorBuilder.from_languages(*[language_of(l) for l in known])
-                     if known else LanguageDetectorBuilder.from_all_languages())
-            # among a few languages its best guess is often far ahead on a single word ("hello"
-            # as Italian): it is trusted only when clearly ahead
-            self._lids[key] = build.with_minimum_relative_distance(0.2 if known else 0.1).build()
-        lid = self._lids[key]
-        found = lid.detect_language_of(message)
-        if found is not None:
-            return found.name.title()
-        top = [c.language.name.title() for c in lid.compute_language_confidence_values(message)[:2]]
+        lid = self._language_id()
+        allowed = set(known) or {l.name.title() for l in Language.all()}
+        labels, probs = lid.predict(" ".join(message.split()), k=-1)
+        scores: dict[str, float] = {}
+        for label, p in zip(labels, probs):
+            code = label.removeprefix("__label__").split("_")[0]
+            found = _by_iso3(_MACRO.get(code, code))
+            if found in allowed:
+                scores[found] = scores.get(found, 0.0) + p
+        ranked = sorted(scores, key=scores.get, reverse=True)
+        total = sum(scores.values())
+        if ranked and scores[ranked[0]] / total >= (0.5 if known else 0.7):
+            return ranked[0]
+        if previous and previous in allowed:
+            return previous
         asked = f"Message: {json.dumps(message, ensure_ascii=False)}\nLanguage:"
         if known:
             said = self._chat(_LANGUAGE_AMONG.format(choices=", ".join(known)), asked, 6).strip().strip(".").title()
-            said = said if said in known else None
         else:
-            iso = self._chat(_LANGUAGE, asked, 6).strip().strip(".").lower()[:2]
+            code = self._chat(_LANGUAGE, asked, 6).strip().strip(".").lower()[:2]
             try:
-                said = Language.from_iso_code_639_1(getattr(IsoCode639_1, iso.upper())).name.title()
+                said = Language.from_iso_code_639_1(getattr(IsoCode639_1, code.upper())).name.title()
             except (AttributeError, ValueError):
                 said = None
-        if said and said in top:
+        if said in ranked[:3]:
             return said
-        if previous and (not known or previous in known):
-            return previous
-        return said or (known[0] if known else "English")
+        return ranked[0] if ranked else (known[0] if known else "English")
 
     def same_topic(self, topic: str, known: list[str]) -> str | None:
         """Is this topic one Barth already knows under another name ("dinosaurs", "dinosaur")?"""

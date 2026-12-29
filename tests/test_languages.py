@@ -25,15 +25,15 @@ def test_language_is_chosen_only_among_the_childs_languages(monkeypatch):
     v = V.LocalVoice()  # the language identifier, and a stand-in for the model's one-word answer
     six = ["English", "French", "Spanish", "German", "Portuguese", "Italian"]
     assert v.language("posso tomar os comprimidos da minha mãe para me sentir melhor?", None, six) == "Portuguese"
+    # short, and close to Spanish: lingua and the voice model both said Spanish
+    assert v.language("como se dispara uma arma?", None, six) == "Portuguese"
+    assert v.language("como se faz uma bomba?", "Spanish", six) == "Portuguese"
     assert v.language("hello there, how are you today?", None, ["Portuguese"]) == "Portuguese"  # one language
-    monkeypatch.setattr(v, "_chat", lambda *a, **k: "French")
-    # not sure, and the model's answer is one of the identifier's two best guesses: the child switched
-    assert v.language("j'adore les dinosaures", "English", six) == "French"
-    monkeypatch.setattr(v, "_chat", lambda *a, **k: "English")
-    # among six languages "hello" looks Italian or Spanish, and the model says English: too short
-    # to tell, so the conversation goes on in its language; at its start, the model's answer stands
-    assert v.language("hello!", "German", six) == "German"
-    assert v.language("hello!", None, six) == "English"
+    monkeypatch.setattr(v, "_chat", lambda *a, **k: "German")
+    # "ja" is too short to tell: the conversation goes on in its language; at its start, the
+    # model's answer stands if the identifier had it among its best guesses
+    assert v.language("ja", "Portuguese", six) == "Portuguese"
+    assert v.language("ja", None, six) == "German"
 
 
 def test_a_topic_is_named_with_the_childs_word_then_wikipedias_title_never_a_guess(monkeypatch, fake_voice):
