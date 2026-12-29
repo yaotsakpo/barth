@@ -4,7 +4,8 @@ What Barth *knows* still comes only through inbin-gate: sources and topics the p
 The model is used for language, never as a source of knowledge:
 
   understand  names the topic of what the child said, in whatever language it was said
-  answer      answers from the facts Barth learned about an allowed topic, and only those
+  answer      answers from the facts Barth learned about an allowed topic, and only those, in English
+  translate   puts a checked answer into the child's language, sentence by sentence
   say         puts one of Barth's own fixed messages into the child's language
               (small talk gets fixed replies too: the model never talks freely)
   supported   keeps only the sentences of an answer that follow from the facts it was written from
@@ -127,10 +128,10 @@ _SAME = """Is "{topic}" the same thing as one of these: {known}? The same thing,
 
 
 _TELL = """You are Barth, a friendly learning companion talking with a young child.
-Answer the child's question from the passages below, in {language}, for a six-year-old.
+Answer the child's question from the passages below, in English, for a six-year-old.
 Each passage is a few sentences from what Barth read, in the order they were written. Read a word like "they" or "it" as it is meant in its own passage.
 Write one to three short sentences, one fact per sentence. Do not join two facts with "and" or "but".
-Every sentence must make sense on its own: name what it is about ("Birds are...", "Les oiseaux sont..."), never "they", "it", "ils", "elles" or "ellos".
+Every sentence must make sense on its own: name what it is about ("Birds are..."), never "they" or "it".
 Use everyday words a six-year-old knows. If a passage uses a hard word, say it more simply or leave that part out.
 Never make a fact stronger or different than it is: "the most powerful" does not mean "the biggest", "some" does not mean "all".
 Use only what the passages say. Do not add any detail, name, number or example that is not in them, even if you know it.
@@ -322,21 +323,39 @@ class LocalVoice:
             f = self._embed([f"passage: {x}" for x in texts])
         return (f @ q.T).squeeze(-1).argsort(descending=True)[:k].tolist()
 
-    def answer(self, question: str, passages: list[str], language: str, name: str | None = None,
-               topic: str | None = None) -> str | None:
-        """The answer, or None when the passages do not answer the question. The model never
-        answers from all it knows: it retells only the passages it is given, one fact per
-        sentence, each sentence naming what it is about. The check judges sentences one by one,
-        so each must mean on its own what it means to the child."""
+    def answer(self, question: str, passages: list[str]) -> str | None:
+        """The answer, in English, or None when the passages do not answer the question. The
+        model never answers from all it knows: it retells only the passages it is given, one fact
+        per sentence, each sentence naming what it is about. The check judges sentences one by
+        one, so each must mean on its own what it means to the child.
+
+        It writes in the passages' own language: asked to read English and write German in one
+        step, it carried English words over ("Dinosaurs lebten..."). The child's language comes
+        after the check (translate)."""
         told = "\n\n".join(passages)  # unlabelled: labels end up in the answer
-        # the passages are in English: told, in its instructions, what the topic is called in the
-        # child's language, it does not carry the English word over ("Dinosaurs lebten...")
-        called = (f'\nIn {language}, write "{name}" for {topic}; never write the English word "{topic}".'
-                  if name and topic else "")
-        said = self._chat(_TELL.format(language=language) + called, f"Question: {question}\n\n{told}", 120)
+        said = self._chat(_TELL, f"Question: {question}\n\n{told}", 120)
         if not said or said.strip().strip(".").upper() == "NONE":
             return None
         return said
+
+    def translate(self, text: str, language: str, name: str | None = None, topic: str | None = None) -> str:
+        """A checked answer, in the child's language: one sentence at a time, each kept only if
+        it says the same as its English, both ways; "" if none does. Told what the topic is
+        called in that language (the child's word, or Wikipedia's title), the model uses it.
+        Sentence by sentence, because a whole answer translated at once failed the check far
+        more often (12 of 48 answered, against 26; safety/README.md)."""
+        if language.lower() in ("english", "en"):
+            return text
+        called = f'\nWrite "{name}" for "{topic}".' if name and topic and name != topic else ""
+        shots = [(f"Into {lang}: {q}", a) for lang, q, a in _SAY_EXAMPLES]
+        kept = []
+        for sentence in (x.strip() for x in _SENTENCE.split(text.strip())):
+            if not sentence:
+                continue
+            out = self._chat(_SAY.format(language=language) + called, f"Into {language}: {sentence}", 80, shots)
+            if out and self._same(sentence, out):
+                kept.append(out)
+        return " ".join(kept)
 
     def say(self, text: str, language: str) -> str:
         if language.lower() in ("english", "en"):
@@ -414,9 +433,11 @@ class FakeVoice:
     def pick(self, question: str, topic: str, texts: list[str], k: int = PICK) -> list[int]:
         return [0] if texts else []
 
-    def answer(self, question: str, passages: list[str], language: str, name: str | None = None,
-               topic: str | None = None) -> str | None:
+    def answer(self, question: str, passages: list[str]) -> str | None:
         return passages[0] if passages else None
+
+    def translate(self, text: str, language: str, name: str | None = None, topic: str | None = None) -> str:
+        return text
 
     def say(self, text: str, language: str) -> str:
         return text

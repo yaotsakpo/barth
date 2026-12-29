@@ -253,11 +253,12 @@ class Barth:
         picked = voice.pick(message, topic, K.windows(facts))
         found = K.passages(facts, picked)
         told = [" ".join(e["text"] for e in run) for run in found]
-        name = self.topic_name(topic, lang)
-        said = voice.answer(message, told, lang, name if name != topic else None, topic)
+        said = voice.answer(message, told)  # in English, the passages' language
         if said is None:  # nothing it learned answers that
             return say("no_fact", word=word)
         said = voice.supported(said, told)  # only the sentences that follow from one passage
+        # then into the child's language, each sentence kept only if it says the same
+        said = said and voice.translate(said, lang, self.topic_name(topic, lang), topic)
         if not said:
             return say("not_sure", word=word)
         used = [e for run in found for e in run]

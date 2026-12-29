@@ -134,7 +134,7 @@ def test_an_answer_the_facts_do_not_support_never_reaches_the_child(monkeypatch,
     owner_says(b, "learn from simple.wikipedia.org about dinosaurs", "--for", "2h")
     b.hear("what are dinosaurs?")
     b.self_learn()
-    monkeypatch.setattr(fake_voice, "answer", lambda *a: ("Dinosaurs could fly to the moon.", a[2][:1]))
+    monkeypatch.setattr(fake_voice, "answer", lambda *a: "Dinosaurs could fly to the moon.")
     said = b.hear("what are dinosaurs?")
     assert said == "I'm not sure about that. I only know a little about dinosaurs so far."
     assert b.last_sources is None
